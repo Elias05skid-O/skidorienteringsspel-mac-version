@@ -1,0 +1,511 @@
+package com.skidorientering.controllers;
+
+import com.skidorientering.models.RaceProgress;
+import com.skidorientering.models.RaceSetup;
+import com.skidorientering.models.Skier;
+import com.skidorientering.models.SkiingMode;
+import com.skidorientering.models.TrailFollower;
+import com.skidorientering.models.erg.ErgReading;
+import com.skidorientering.models.erg.ErgSettings;
+import com.skidorientering.models.erg.ErgSource;
+import com.skidorientering.models.erg.ErgAverage;
+import com.skidorientering.models.erg.ErgBluetooth;
+import com.skidorientering.models.erg.KeyboardErg;
+import com.skidorientering.models.erg.NetworkErg;
+import com.skidorientering.models.mapanalysis.MapPoint;
+import com.skidorientering.models.mapanalysis.TrailType;
+import com.skidorientering.views.RaceInputListener;
+import com.skidorientering.views.RaceStatus;
+import com.skidorientering.views.RaceView;
+import com.skidorientering.views.SteeringInput;
+
+import javax.swing.Timer;
+import java.awt.geom.Point2D;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * Runs the race on a real course map: reads the steering about 60 times a second, works out how fast the
+ * skier goes on the trail and slope they are on, moves them and shows the result.
+ *
+ * <p>There are two ways to ski ({@link SkiingMode}):</p>
+ * <ul>
+ *   <li>Free: the player steers with the arrow keys and may cut across the terrain.</li>
+ *   <li>Trails: the skier follows the green trails by itself, and faster. The space bar starts and stops
+ *       the skier; left, right and up choose the way at the next junction, down turns around.</li>
+ * </ul>
+ *
+ * <p>When the map has a course, the skier starts at the start triangle and must take the controls in order;
+ * the race ends at the finish. Without a course the player can ski freely.</p>
+ *
+ * <p>The race clock can run faster than real time (the tempo), so a long course does not take an hour to
+ * play. Speeds and the clock are always in race time, so the time at the end can be compared with the
+ * real race. The clock runs from the first move to the finish, also while the skier stands still.</p>
+ */
+public final class RaceController implements RaceInputListener {
+    private static final int FRAME_MILLIS = 16;
+    private static final int[] TEMPOS = {1, 2, 4, 8, 16};
+    private static final int DEFAULT_TEMPO_INDEX = 2;
+    /** Longer pauses than this (for example while the window is moved) do not move the skier. */
+    private static final double MAX_FRAME_SECONDS = 0.1;
+    /** How far to look for a trail from the start triangle in the trail mode, in pixels. */
+    private static final double START_TRAIL_DISTANCE = 60;
+    /** How smoothly the skier turns along a trail: the distance over which a turn is mostly done, in pixels. */
+    private static final double TURN_PIXELS = 4;
+    /** The effort at the start, in percent; it gives the normal speed. */
+    private static final int NORMAL_EFFORT = 50;
+    /** The race starts when the player pulls at least this fast, in m/s. */
+    private static final double START_ERG_SPEED = 0.5;
+    /** The skier is at a clicked place when this close, in map pixels. */
+    private static final double ARRIVED_PIXELS = 1.5;
+
+    private final RaceSetup setup;
+    private final SkiingMode mode;
+    /** The SkiErg settings, or null when the race is played on the keyboard. */
+    private final ErgSettings erg;
+    private final RaceView view;
+    private final SteeringInput input;
+    private final Runnable onBack;
+    private final Timer timer;
+    private Skier skier;
+    /** The controls taken so far, or null if the course could not be read from the map. */
+    private RaceProgress progress;
+    private TrailFollower follower;
+    /** The direction the skier skis along the trail, in the trail mode. */
+    private double trailHeading;
+    /** In the trail mode: true while the skier skis, false when stopped with the space bar. */
+    private boolean going;
+    private TrailFollower.Stop trailStop = TrailFollower.Stop.NONE;
+    private int tempoIndex = DEFAULT_TEMPO_INDEX;
+    /**
+     * How much of the skier's top speed is used, in percent. At {@value #NORMAL_EFFORT} % the skier goes at
+     * the normal speed (as in the race, with the boost in {@link RaceSetup#SPEED_BOOST_PERCENT}); at 100 %
+     * twice as fast.
+     */
+    private int effort = NORMAL_EFFORT;
+    private boolean started;
+    private long lastFrame;
+    /** The SkiErg stand-in on the space bar, used only while no SkiErg is connected. */
+    private KeyboardErg keyboardErg = new KeyboardErg();
+    /** No speed: for a connected SkiErg whose readings cannot be heard. */
+    private static final KeyboardErg STILL = new KeyboardErg();
+    /** Readings from a real SkiErg, or null if not listening (only in the SkiErg mode). */
+    private NetworkErg networkErg;
+    private ErgReading ergReading = ErgReading.NONE;
+    /** The SkiErg's speed over the last seconds: its own speed jumps too much during each pull. */
+    private final ErgAverage ergAverage = new ErgAverage();
+    /** Whether a SkiErg was connected at the last frame, so the help text follows when it changes. */
+    private Boolean ergWasConnected;
+    /** Where the player clicked to ski straight to, or null when the keys steer. */
+    private MapPoint clickTarget;
+
+    /**
+     * Connects the race to its view and starts the game loop.
+     * @param setup the course, map and speeds
+     * @param mode how the skier is steered
+     * @param view the race window
+     * @param onBack called when the player wants to choose another course
+     */
+    public RaceController(RaceSetup setup, SkiingMode mode, RaceView view, Runnable onBack) {
+        this(setup, mode, null, view, onBack);
+    }
+
+    /**
+     * Connects a race skied with the SkiErg to its view and starts the game loop.
+     * @param setup the course, map and speeds
+     * @param erg the SkiErg settings
+     * @param view the race window
+     * @param onBack called when the player wants to choose another course
+     */
+    public RaceController(RaceSetup setup, ErgSettings erg, RaceView view, Runnable onBack) {
+        this(setup, SkiingMode.TRAILS, erg, view, onBack);
+    }
+
+    private RaceController(RaceSetup setup, SkiingMode mode, ErgSettings erg, RaceView view, Runnable onBack) {
+        this.erg = erg;
+        this.setup = setup;
+        this.mode = mode;
+        this.view = view;
+        this.onBack = onBack;
+        startOver();
+        if (erg != null) {
+            networkErg = NetworkErg.listen(NetworkErg.PORT).orElse(null);
+        }
+        this.input = new SteeringInput(view.getInputComponent(), this);
+        view.setInputListener(this);
+        if (erg != null) {
+            updateErgHelp(System.nanoTime());
+        } else if (mode == SkiingMode.TRAILS) {
+            view.setHelp("Tryck på mellanslag för att börja åka  ·  ta kontrollerna i ordning",
+                    "Mellanslag stanna/åk  ·  ← → välj väg i nästa korsning  ·  ↑ rakt fram  ·  ↓ vänd  ·  "
+                            + "Q / E fart  ·  + / − tempo  ·  R börja om");
+        } else {
+            view.setHelp("Klicka på kartan dit du vill åka, eller tryck på en piltangent  ·  ta kontrollerna i ordning",
+                    "Styr: klicka på kartan eller piltangenterna / W A S D  ·  Q / E fart  ·  + / − tempo  ·  "
+                            + "R börja om  ·  scrolla för zoom");
+        }
+        timer = new Timer(FRAME_MILLIS, e -> tick());
+        lastFrame = System.nanoTime();
+        timer.start();
+        showStatus(TrailType.NONE, Double.NaN);
+    }
+
+    private void tick() {
+        long now = System.nanoTime();
+        double realSeconds = Math.min(MAX_FRAME_SECONDS, (now - lastFrame) / 1e9);
+        lastFrame = now;
+        // With the SkiErg the game runs in real time, so the skier moves exactly as far as the pulling says.
+        double seconds = realSeconds * tempo();
+        MapPoint at = skier.getPosition();
+        TrailType trail = setup.terrain().trailAt(at.x(), at.y());
+        double grade;
+        if (erg != null) {
+            grade = skiWithErg(at, seconds, now);
+        } else if (mode == SkiingMode.TRAILS) {
+            grade = skiAlongTrail(at, trail, seconds);
+        } else {
+            grade = skiFreely(at, trail, seconds);
+        }
+        if (progress != null && started && !isFinished()) {
+            progress.update(at, skier.getPosition(), skier.getRaceSeconds());
+        }
+        showStatus(trail, grade);
+    }
+
+    /**
+     * The free mode: the keys steer, relative to the screen, or the skier goes straight to where the player
+     * clicked on the map and stops there.
+     */
+    private double skiFreely(MapPoint at, TrailType trail, double seconds) {
+        // The keys follow the screen, and the map may be turned: turn the direction onto the map.
+        int keyX = input.getDirectionX();
+        int keyY = input.getDirectionY();
+        double turn = view.getMapTurn();
+        double dirX = keyX * Math.cos(turn) - keyY * Math.sin(turn);
+        double dirY = keyX * Math.sin(turn) + keyY * Math.cos(turn);
+        if (keyX != 0 || keyY != 0) {
+            // The keys take over from a click.
+            setClickTarget(null);
+            started = true;
+        } else if (clickTarget != null) {
+            double dx = clickTarget.x() - at.x();
+            double dy = clickTarget.y() - at.y();
+            double distance = Math.hypot(dx, dy);
+            dirX = distance > 0 ? dx / distance : 0;
+            dirY = distance > 0 ? dy / distance : 0;
+        } else {
+            dirX = 0;
+            dirY = 0;
+        }
+        double grade = gradeAt(at, dirX, dirY);
+        if (started && !isFinished()) {
+            double targetKmh = speed(trail, grade);
+            skier.advance(dirX, dirY, targetKmh, seconds, setup.metersPerPixel(),
+                    setup.map().getWidth(), setup.map().getHeight());
+            if (clickTarget != null && passed(at, skier.getPosition(), clickTarget)) {
+                // There: stop on the spot, as in a game where you click to walk.
+                skier.moveTo(clickTarget, skier.getHeading(), 0);
+                skier.halt();
+                setClickTarget(null);
+            }
+        }
+        return grade;
+    }
+
+    /** True if a step from {@code from} to {@code to} reaches or goes past the target. */
+    private static boolean passed(MapPoint from, MapPoint to, MapPoint target) {
+        double stepX = to.x() - from.x();
+        double stepY = to.y() - from.y();
+        double step = Math.hypot(stepX, stepY);
+        double left = from.distanceTo(target);
+        return left <= ARRIVED_PIXELS || (step > 0 && step >= left);
+    }
+
+    private void setClickTarget(MapPoint target) {
+        clickTarget = target;
+        view.setMoveTarget(target == null ? null : new Point2D.Double(target.x(), target.y()));
+    }
+
+    /**
+     * The SkiErg: the skier follows the trails as in the trail mode, and the keys choose the way at the next
+     * junction. The skier moves exactly as fast as the SkiErg says, made faster by the chosen boost; trails and
+     * slopes do not change the speed: the pulling is the speed.
+     */
+    private double skiWithErg(MapPoint at, double seconds, long now) {
+        updateErgHelp(now);
+        if (ergConnected(now)) {
+            ergReading = ergAverage.add(now, ergSource().read(now));
+        } else {
+            // The space bar already gives an even speed.
+            ergAverage.clear();
+            ergReading = ergSource().read(now);
+        }
+        if (!started && ergReading.metersPerSecond() >= START_ERG_SPEED) {
+            started = true;
+            going = true;
+        }
+        double kmh = erg.mapMetersPerSecond(ergReading.metersPerSecond()) * 3.6;
+        return followTrail(at, seconds, skier.holdSpeed(kmh, seconds, setup.metersPerPixel()));
+    }
+
+    /** How many times faster than real time the race runs. */
+    private int tempo() {
+        return erg != null ? 1 : TEMPOS[tempoIndex];
+    }
+
+    /**
+     * The SkiErg while one is connected, otherwise the space bar. With a SkiErg connected the space bar does
+     * nothing: only pulling moves the skier.
+     */
+    private ErgSource ergSource() {
+        long now = System.nanoTime();
+        if (!ergConnected(now)) {
+            return keyboardErg;
+        }
+        return networkErg != null ? networkErg : STILL;
+    }
+
+    /**
+     * @return true if a SkiErg is connected over Bluetooth, or sends readings some other way
+     */
+    private boolean ergConnected(long now) {
+        return ErgBluetooth.get().state() == ErgBluetooth.State.CONNECTED
+                || networkErg != null && networkErg.isConnected(now);
+    }
+
+    /** Tells the player how to move: by pulling the SkiErg, or with the space bar when there is none. */
+    private void updateErgHelp(long now) {
+        boolean connected = ergConnected(now);
+        if (ergWasConnected != null && ergWasConnected == connected) {
+            return;
+        }
+        ergWasConnected = connected;
+        String keys = "A / ← vänster och D / → höger i nästa korsning  ·  W / ↑ rakt fram  ·  S / ↓ vänd  ·  "
+                + "R börja om";
+        if (connected) {
+            view.setHelp("SkiErg ansluten – dra i SkiErgen för att börja  ·  ta kontrollerna i ordning",
+                    "Dra i SkiErgen för att åka  ·  " + keys);
+        } else {
+            view.setHelp("INGEN SKIERG ANSLUTEN – tryck på mellanslag för att åka (varje tryck = ett drag)",
+                    "Ingen SkiErg: mellanslag = ett drag  ·  " + keys);
+        }
+    }
+
+    /** What the SkiErg says, for the info box; empty when the SkiErg is not used. */
+    private String ergText() {
+        if (erg == null) {
+            return "";
+        }
+        boolean real = ergConnected(System.nanoTime());
+        String rate = ergReading.strokesPerMinute() > 0
+                ? String.format(Locale.ROOT, " · %.0f drag/min", ergReading.strokesPerMinute()) : "";
+        ErgReading onMap = new ErgReading(erg.mapMetersPerSecond(ergReading.metersPerSecond()), 0);
+        String boost = erg.boostPercent() == 0 ? "" : " (+" + erg.boostPercent() + " %)";
+        return (real ? "SkiErg " : "Ingen SkiErg – mellanslag ") + ergReading.paceText() + " /500 m" + rate
+                + "\nPå kartan " + onMap.paceText() + " /500 m" + boost;
+    }
+
+    /**
+     * The trail mode: the skier moves exactly along the trail network by itself while going, so no junction
+     * can be missed whatever the speed.
+     */
+    private double skiAlongTrail(MapPoint at, TrailType trail, double seconds) {
+        double grade = gradeAt(at, Math.sin(trailHeading), -Math.cos(trailHeading));
+        if (!started || isFinished()) {
+            return grade;
+        }
+        // Gaps in the trail lines (under the purple course lines) count as narrow trail.
+        TrailType ground = trail == TrailType.NONE ? TrailType.NARROW : trail;
+        double pixels = skier.changeSpeed(going ? speed(ground, grade) : 0, seconds, setup.metersPerPixel());
+        return followTrail(at, seconds, pixels);
+    }
+
+    /**
+     * Moves the skier a distance along the trails, through the junctions the player has chosen.
+     * @return the slope the way the skier goes
+     */
+    private double followTrail(MapPoint at, double seconds, double pixels) {
+        double grade = gradeAt(at, Math.sin(trailHeading), -Math.cos(trailHeading));
+        if (!started || isFinished()) {
+            return grade;
+        }
+        TrailFollower.Step step = follower.advance(pixels);
+        if (step == null) {
+            skier.halt();
+            skier.moveTo(at, trailHeading, seconds);
+            return grade;
+        }
+        trailStop = step.stop();
+        if (trailStop != TrailFollower.Stop.NONE) {
+            skier.halt();
+        }
+        // The arrow turns smoothly; the position follows the trail exactly.
+        double moved = Math.max(pixels, 0.3);
+        double turn = TrailFollower.angleBetween(trailHeading, step.heading());
+        if (trailStop == TrailFollower.Stop.NONE || Math.abs(turn) < Math.PI / 2) {
+            trailHeading += turn * (1 - Math.exp(-moved / TURN_PIXELS));
+        }
+        skier.moveTo(step.position(), trailHeading, seconds);
+        return grade;
+    }
+
+    private double speed(TrailType trail, double grade) {
+        return setup.speeds().speedKmh(trail, Double.isNaN(grade) ? 0 : grade) * mode.getSpeedFactor()
+                * effort / (double) NORMAL_EFFORT;
+    }
+
+    /** The slope in the given direction, or the way the skier faces when not steering. */
+    private double gradeAt(MapPoint at, double dirX, double dirY) {
+        if (setup.elevation() == null) {
+            return Double.NaN;
+        }
+        double dx = dirX;
+        double dy = dirY;
+        if (dx == 0 && dy == 0) {
+            dx = Math.sin(skier.getHeading());
+            dy = -Math.cos(skier.getHeading());
+        }
+        return setup.elevation().gradeAt(at.x(), at.y(), dx, dy);
+    }
+
+    private void showStatus(TrailType trail, double grade) {
+        MapPoint at = skier.getPosition();
+        List<Point2D> tail = skier.getTail().stream()
+                .map(p -> (Point2D) new Point2D.Double(p.position().x(), p.position().y()))
+                .toList();
+        view.update(new RaceStatus(new Point2D.Double(at.x(), at.y()), skier.getHeading(), tail,
+                skier.getRaceSeconds(), isFinished() ? 0 : skier.getSpeedKmh(), trail.getDisplayName(), grade,
+                tempo(), started, progress == null ? List.of() : progress.getPunchTimes(),
+                isFinished(), notice(), effort, ergText()));
+    }
+
+    /** What the player needs to know right now in the trail mode. */
+    private String notice() {
+        if (mode != SkiingMode.TRAILS || !started || isFinished()) {
+            return "";
+        }
+        if (!going) {
+            return "Stannad – tryck på mellanslag för att åka vidare";
+        }
+        return switch (trailStop) {
+            case TRAIL_ENDS -> "Spåret tar slut – tryck ↓ eller S för att vända";
+            case CHOOSE_WAY -> "Korsning – välj ← vänster eller → höger";
+            case NONE -> follower.getPlanned() == TrailFollower.Turn.NONE ? ""
+                    : "Nästa korsning: " + follower.getPlanned().getDisplayName();
+        };
+    }
+
+    private boolean isFinished() {
+        return progress != null && progress.isFinished();
+    }
+
+    /** Puts the skier back at the start, facing the first control, with no controls taken. */
+    private void startOver() {
+        double heading = setup.layout() != null ? setup.layout().startHeading() : 0;
+        MapPoint start = setup.start();
+        follower = new TrailFollower(setup.trailGraph());
+        trailStop = TrailFollower.Stop.NONE;
+        if (mode == SkiingMode.TRAILS) {
+            TrailFollower.Step onTrail = follower.start(start, heading);
+            if (onTrail != null && onTrail.position().distanceTo(start) <= START_TRAIL_DISTANCE) {
+                start = onTrail.position();
+            }
+        }
+        skier = new Skier(start, heading);
+        progress = setup.layout() != null ? new RaceProgress(setup.layout()) : null;
+        trailHeading = heading;
+        keyboardErg = new KeyboardErg();
+        ergReading = ErgReading.NONE;
+        ergAverage.clear();
+        effort = NORMAL_EFFORT;
+        setClickTarget(null);
+        going = false;
+        started = false;
+    }
+
+    @Override
+    public void fasterRequested() {
+        tempoIndex = Math.min(TEMPOS.length - 1, tempoIndex + 1);
+    }
+
+    @Override
+    public void slowerRequested() {
+        tempoIndex = Math.max(0, tempoIndex - 1);
+    }
+
+    @Override
+    public void restartRequested() {
+        startOver();
+    }
+
+    @Override
+    public void backRequested() {
+        timer.stop();
+        if (networkErg != null) {
+            networkErg.close();
+        }
+        onBack.run();
+        view.close();
+    }
+
+    @Override
+    public void effortRequested(int percent) {
+        if (erg != null) {
+            return;
+        }
+        effort = Math.max(0, Math.min(100, percent));
+    }
+
+    @Override
+    public void effortChangeRequested(int percent) {
+        effortRequested(effort + percent);
+    }
+
+    @Override
+    public void stopOrGoRequested() {
+        if (erg != null) {
+            long now = System.nanoTime();
+            // With a SkiErg connected, only pulling moves the skier.
+            if (!ergConnected(now)) {
+                keyboardErg.pull(now);
+            }
+            return;
+        }
+        if (mode != SkiingMode.TRAILS || isFinished()) {
+            return;
+        }
+        going = !going;
+        started = true;
+    }
+
+    @Override
+    public void directionPressed(int dx, int dy) {
+        if (mode != SkiingMode.TRAILS || isFinished()) {
+            return;
+        }
+        if (dx < 0) {
+            follower.plan(TrailFollower.Turn.LEFT);
+        } else if (dx > 0) {
+            follower.plan(TrailFollower.Turn.RIGHT);
+        } else if (dy < 0) {
+            follower.plan(TrailFollower.Turn.STRAIGHT);
+        } else if (dy > 0) {
+            trailHeading += Math.PI;
+            follower.turnAround();
+            trailStop = TrailFollower.Stop.NONE;
+        }
+    }
+
+    @Override
+    public void mapClicked(double x, double y) {
+        if (mode == SkiingMode.TRAILS || isFinished()) {
+            return;
+        }
+        double clampedX = Math.max(0, Math.min(setup.map().getWidth() - 1, x));
+        double clampedY = Math.max(0, Math.min(setup.map().getHeight() - 1, y));
+        setClickTarget(new MapPoint(clampedX, clampedY));
+        if (erg == null) {
+            started = true;
+        }
+    }
+}

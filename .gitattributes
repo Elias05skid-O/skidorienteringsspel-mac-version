@@ -1,0 +1,7 @@
+# Kartor, banor och höjddata sparas exakt som de är (inga ändrade radslut).
+*.gpx -text
+*.kml -text
+*.kmz binary
+*.png binary
+*.zip binary
+hojddata/** -text

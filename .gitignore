@@ -1,0 +1,11 @@
+# Byggt av Maven och av tools/app/bygg-mac-app.sh: görs om när spelet byggs.
+target/
+dist/
+
+# Mac
+.DS_Store
+
+# IntelliJ IDEA
+.idea/
+*.iml
+out/
