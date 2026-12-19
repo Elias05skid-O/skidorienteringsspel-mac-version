@@ -151,6 +151,50 @@ public final class ElevationModel {
         return (ahead - behind) / (2 * slopeStepMeters) * 100;
     }
 
+    /**
+     * @return the number of corners across; corner c is at x = c × {@value #CELL}
+     */
+    public int columns() {
+        return columns;
+    }
+
+    /**
+     * @return the number of corners down
+     */
+    public int rows() {
+        return rows;
+    }
+
+    /**
+     * @return the size of each square, in pixels
+     */
+    public static int cell() {
+        return CELL;
+    }
+
+    /**
+     * @param column the corner across
+     * @param row the corner down
+     * @return the height at the corner in meters, or NaN where it is unknown
+     */
+    public double cornerHeight(int column, int row) {
+        return heights[row * columns + column];
+    }
+
+    /**
+     * @return how far ahead and behind the slope is measured, in meters
+     */
+    public double slopeStepMeters() {
+        return slopeStepMeters;
+    }
+
+    /**
+     * @return the map scale the model was made for, in meters per pixel
+     */
+    public double metersPerPixel() {
+        return metersPerPixel;
+    }
+
     /** Linear mix that uses the known value if the other one is unknown. */
     private static double mix(double a, double b, double t) {
         if (Double.isNaN(a)) {

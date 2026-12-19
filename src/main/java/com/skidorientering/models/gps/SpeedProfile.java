@@ -131,6 +131,14 @@ public final class SpeedProfile {
         return new SpeedProfile(Arrays.stream(speedKmh).map(v -> v * factor).toArray());
     }
 
+    /**
+     * @return the speed in km/h for each slope group, from {@value #MAX_GRADE_PERCENT} % downhill to
+     *     {@value #MAX_GRADE_PERCENT} % uphill in steps of {@value #STEP_PERCENT} %
+     */
+    double[] groupSpeeds() {
+        return speedKmh.clone();
+    }
+
     @Override
     public String toString() {
         StringBuilder sb = new StringBuilder("SpeedProfile[");

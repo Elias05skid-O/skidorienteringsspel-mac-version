@@ -116,6 +116,22 @@ public final class SkiSpeedModel {
     }
 
     /**
+     * @param trail the kind of trail
+     * @return the speed on flat ground on it, in km/h
+     */
+    public double flatKmh(TrailType trail) {
+        return flatKmh.get(trail);
+    }
+
+    /**
+     * @return the speed in km/h for each slope group, from 12 % downhill to 12 % uphill in steps of 2 %, or
+     *     null if the speed does not depend on the slope; only the shares between them matter
+     */
+    public double[] slopeGroupSpeeds() {
+        return slopes == null ? null : slopes.groupSpeeds();
+    }
+
+    /**
      * Makes every speed faster or slower by the same share.
      * @param percent how much faster, for example 20 for 20 % faster
      * @return a new model with the changed speeds

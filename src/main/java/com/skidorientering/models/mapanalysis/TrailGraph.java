@@ -105,6 +105,13 @@ public final class TrailGraph {
         }
 
         /**
+         * @return the points along the edge, from the first node to the second
+         */
+        public List<MapPoint> points() {
+            return java.util.Collections.unmodifiableList(points);
+        }
+
+        /**
          * @return the length in pixels
          */
         public double length() {
