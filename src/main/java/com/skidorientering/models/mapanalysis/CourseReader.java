@@ -48,6 +48,15 @@ public final class CourseReader {
      * of them than controls, so rings smaller than this share of the finish's outer ring are not controls.
      */
     private static final double MIN_CONTROL_SHARE_OF_FINISH = 0.5;
+    /**
+     * A map exported with little detail has a fine course print: lines one pixel wide and circles smaller than
+     * {@link #MIN_RADIUS}. It is read again from the course made this many times larger.
+     */
+    private static final int FINE_SCALE = 3;
+    /** ...but only on maps this small, in pixels: on larger maps it would take too long. */
+    private static final int FINE_MAX_PIXELS = 2_000_000;
+    /** The colour the course is drawn with in the larger image. */
+    private static final int FINE_PURPLE = 0xA028F0;
     /** The side of the start triangle compared with the control circle radius, roughly. */
     /** The sizes of the start triangle side to try first, compared with the control radius. */
     private static final double[] ROUGH_TRIANGLE_SIZES = {2.3, 1.85};
@@ -158,7 +167,59 @@ public final class CourseReader {
      * @throws CourseNotFoundException if no complete course could be found
      */
     public static CourseLayout read(BufferedImage map, List<MapPoint> track) throws CourseNotFoundException {
-        return new CourseReader(Mask.fromImage(map, MapColors::isCourse)).read(track);
+        try {
+            return new CourseReader(Mask.fromImage(map, MapColors::isCourse)).read(track);
+        } catch (CourseNotFoundException e) {
+            if ((long) map.getWidth() * map.getHeight() > FINE_MAX_PIXELS) {
+                throw e;
+            }
+            try {
+                return readFine(map, track);
+            } catch (CourseNotFoundException fine) {
+                throw e;
+            }
+        }
+    }
+
+    /**
+     * Reads a fine course print: the course, with the light purple edge pixels, is drawn {@link #FINE_SCALE}
+     * times as large and a little thicker, read there, and the result made small again.
+     */
+    private static CourseLayout readFine(BufferedImage map, List<MapPoint> track) throws CourseNotFoundException {
+        int w = map.getWidth();
+        int h = map.getHeight();
+        boolean[] course = new boolean[w * h];
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < w; x++) {
+                course[y * w + x] = MapColors.isCourseOrEdge(map.getRGB(x, y));
+            }
+        }
+        BufferedImage large = new BufferedImage(w * FINE_SCALE, h * FINE_SCALE, BufferedImage.TYPE_INT_RGB);
+        for (int y = 0; y < large.getHeight(); y++) {
+            for (int x = 0; x < large.getWidth(); x++) {
+                // Each pixel of the course covers its block and one pixel round it, so lines join up.
+                boolean on = false;
+                for (int dy = -1; dy <= 1 && !on; dy++) {
+                    for (int dx = -1; dx <= 1 && !on; dx++) {
+                        int sx = (x + dx) / FINE_SCALE;
+                        int sy = (y + dy) / FINE_SCALE;
+                        on = x + dx >= 0 && y + dy >= 0 && sx < w && sy < h && course[sy * w + sx];
+                    }
+                }
+                large.setRGB(x, y, on ? FINE_PURPLE : 0xFFFFFF);
+            }
+        }
+        double half = (FINE_SCALE - 1) / 2.0;
+        List<MapPoint> largeTrack = track.stream()
+                .map(p -> new MapPoint(p.x() * FINE_SCALE + half, p.y() * FINE_SCALE + half)).toList();
+        CourseLayout l = new CourseReader(Mask.fromImage(large, MapColors::isCourse)).read(largeTrack);
+        return new CourseLayout(small(l.start()), l.startHeading(), l.controls().stream().map(CourseReader::small).toList(),
+                small(l.finish()), l.controlRadius() / FINE_SCALE, l.finishRadius() / FINE_SCALE, l.joinedLegs());
+    }
+
+    private static MapPoint small(MapPoint p) {
+        double half = (FINE_SCALE - 1) / 2.0;
+        return new MapPoint((p.x() - half) / FINE_SCALE, (p.y() - half) / FINE_SCALE);
     }
 
     private CourseLayout read(List<MapPoint> track) throws CourseNotFoundException {
@@ -637,6 +698,9 @@ public final class CourseReader {
         for (int[] leg : shiftedLegs(points, missing, controlRadius)) {
             guesses.merge(leg[0] * 100_000L + leg[1], leg, (a, b) -> a[2] >= b[2] ? a : b);
         }
+        for (int[] leg : touchingLegs(points, missing, controlRadius)) {
+            guesses.merge(leg[0] * 100_000L + leg[1], leg, (a, b) -> a[2] >= b[2] ? a : b);
+        }
         List<int[]> candidates = new ArrayList<>(guesses.values());
         candidates.sort(Comparator.comparingInt((int[] l) -> l[2]).reversed());
         List<List<int[]>> options = new ArrayList<>();
@@ -731,6 +795,27 @@ public final class CourseReader {
             }
         }
         return stubs;
+    }
+
+    /**
+     * Legs with no line at all, because the two circles touch: a last control right next to the finish. Only
+     * between points that lack legs.
+     * @return the legs, counted as fully drawn
+     */
+    private static List<int[]> touchingLegs(List<Point> points, int[] missing, double controlRadius) {
+        double gap = controlRadius * LEG_GAP;
+        List<int[]> touching = new ArrayList<>();
+        for (int i = 0; i < points.size(); i++) {
+            for (int j = i + 1; j < points.size(); j++) {
+                Point a = points.get(i);
+                Point b = points.get(j);
+                if (missing[i] > 0 && missing[j] > 0
+                        && Math.hypot(b.x() - a.x(), b.y() - a.y()) <= a.reach() + b.reach() + 2 * gap) {
+                    touching.add(new int[]{i, j, 1000});
+                }
+            }
+        }
+        return touching;
     }
 
     /**

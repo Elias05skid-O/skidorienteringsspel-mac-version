@@ -15,6 +15,18 @@ import java.util.Optional;
 public final class TrailLines {
     /** The widest gap in a trail that is filled in, in pixels. */
     static final int MAX_GAP = 6;
+    /** A dot of a dotted trail is a piece of trail this small, in pixels... */
+    static final int DOT_AREA = 20;
+    /** ...no wider or taller than this, in pixels. */
+    static final int DOT_SIZE = 6;
+    /** A dot is joined to the next dot, or to a trail, this far away, in pixels (middle to middle or edge). */
+    static final double DOT_REACH = 9;
+    /** The second neighbour a dot is joined to lies at least this far round from the first. */
+    private static final double DOT_OTHER_WAY = Math.toRadians(100);
+    /** A dot is smallest this many pixels: specks are not dots. */
+    static final int DOT_MIN_AREA = 4;
+    /** A dotted trail has at least this many dots in a row: single dots are something else. */
+    static final int DOT_CHAIN = 3;
 
     private final int width;
     private final int height;
@@ -56,6 +68,7 @@ public final class TrailLines {
         for (int i = 0; i < on.length; i++) {
             on[i] = outsideGrown[i] == 0;
         }
+        joinDots(trails, on);
         boolean[] hidden = new boolean[w * h];
         for (int y = 0; y < h; y++) {
             for (int x = 0; x < w; x++) {
@@ -63,6 +76,171 @@ public final class TrailLines {
             }
         }
         return new TrailLines(w, h, on, hidden);
+    }
+
+    /**
+     * Joins the dots of dotted trails. Their dots can lie too far apart, or slanting, for the closing to join
+     * them, so each dot is joined with a line to its nearest neighbour (another dot or a trail) and to the
+     * nearest one the other way, if they are close enough.
+     */
+    private static void joinDots(Mask trails, boolean[] on) {
+        int w = trails.width;
+        int h = trails.height;
+        int[] label = new int[w * h];
+        List<double[]> dots = new ArrayList<>();
+        int[] stackX = new int[w * h];
+        int[] stackY = new int[w * h];
+        int next = 0;
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < w; x++) {
+                if (!trails.get(x, y) || label[y * w + x] != 0) {
+                    continue;
+                }
+                // One piece of trail: its size, and where its middle is.
+                next++;
+                int size = 0;
+                int top = 0;
+                stackX[0] = x;
+                stackY[0] = y;
+                label[y * w + x] = next;
+                int minX = x;
+                int maxX = x;
+                int minY = y;
+                int maxY = y;
+                double sumX = 0;
+                double sumY = 0;
+                while (top >= 0) {
+                    int px = stackX[top];
+                    int py = stackY[top];
+                    top--;
+                    size++;
+                    sumX += px;
+                    sumY += py;
+                    minX = Math.min(minX, px);
+                    maxX = Math.max(maxX, px);
+                    minY = Math.min(minY, py);
+                    maxY = Math.max(maxY, py);
+                    for (int dy = -1; dy <= 1; dy++) {
+                        for (int dx = -1; dx <= 1; dx++) {
+                            int nx = px + dx;
+                            int ny = py + dy;
+                            if (nx >= 0 && ny >= 0 && nx < w && ny < h && trails.get(nx, ny) && label[ny * w + nx] == 0) {
+                                label[ny * w + nx] = next;
+                                top++;
+                                stackX[top] = nx;
+                                stackY[top] = ny;
+                            }
+                        }
+                    }
+                }
+                if (size >= DOT_MIN_AREA && size <= DOT_AREA && maxX - minX < DOT_SIZE && maxY - minY < DOT_SIZE) {
+                    dots.add(new double[]{sumX / size, sumY / size, next});
+                }
+            }
+        }
+        dots = chains(dots);
+        if (dots.isEmpty()) {
+            return;
+        }
+        boolean[] isDot = new boolean[next + 1];
+        for (double[] d : dots) {
+            isDot[(int) d[2]] = true;
+        }
+        int reach = (int) Math.ceil(DOT_REACH);
+        List<int[]> lines = new ArrayList<>();
+        for (double[] dot : dots) {
+            // The neighbours: other dots by their middles, trails by their nearest pixel.
+            List<double[]> near = new ArrayList<>();
+            for (double[] other : dots) {
+                double d = Math.hypot(other[0] - dot[0], other[1] - dot[1]);
+                if (other != dot && d <= DOT_REACH) {
+                    near.add(new double[]{other[0], other[1], d});
+                }
+            }
+            int cx = (int) Math.round(dot[0]);
+            int cy = (int) Math.round(dot[1]);
+            double[] trail = null;
+            for (int dy = -reach; dy <= reach; dy++) {
+                for (int dx = -reach; dx <= reach; dx++) {
+                    int nx = cx + dx;
+                    int ny = cy + dy;
+                    double d = Math.hypot(dx, dy);
+                    if (nx >= 0 && ny >= 0 && nx < w && ny < h && d <= DOT_REACH && label[ny * w + nx] != 0
+                            && !isDot[label[ny * w + nx]] && (trail == null || d < trail[2])) {
+                        trail = new double[]{nx, ny, d};
+                    }
+                }
+            }
+            if (trail != null) {
+                near.add(trail);
+            }
+            if (near.isEmpty()) {
+                continue;
+            }
+            near.sort((a, b) -> Double.compare(a[2], b[2]));
+            double[] first = near.getFirst();
+            lines.add(new int[]{cx, cy, (int) Math.round(first[0]), (int) Math.round(first[1])});
+            double firstAngle = Math.atan2(first[1] - dot[1], first[0] - dot[0]);
+            for (double[] other : near.subList(1, near.size())) {
+                double angle = Math.atan2(other[1] - dot[1], other[0] - dot[0]);
+                if (Math.abs(Math.atan2(Math.sin(angle - firstAngle), Math.cos(angle - firstAngle))) >= DOT_OTHER_WAY) {
+                    lines.add(new int[]{cx, cy, (int) Math.round(other[0]), (int) Math.round(other[1])});
+                    break;
+                }
+            }
+        }
+        // Draw the joins two pixels wide, so the thinning keeps them as one line.
+        for (int[] l : lines) {
+            int steps = Math.max(Math.abs(l[2] - l[0]), Math.abs(l[3] - l[1]));
+            for (int i = 0; i <= steps; i++) {
+                double t = steps == 0 ? 0 : (double) i / steps;
+                int x = (int) Math.round(l[0] + (l[2] - l[0]) * t);
+                int y = (int) Math.round(l[1] + (l[3] - l[1]) * t);
+                for (int dy = 0; dy <= 1; dy++) {
+                    for (int dx = 0; dx <= 1; dx++) {
+                        if (x + dx < w && y + dy < h) {
+                            on[(y + dy) * w + x + dx] = true;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * @return the dots that lie in rows of at least {@value #DOT_CHAIN} dots, each next to the one before
+     */
+    private static List<double[]> chains(List<double[]> dots) {
+        int n = dots.size();
+        int[] group = new int[n];
+        java.util.Arrays.fill(group, -1);
+        List<double[]> kept = new ArrayList<>();
+        int[] queue = new int[n];
+        for (int i = 0; i < n; i++) {
+            if (group[i] >= 0) {
+                continue;
+            }
+            group[i] = i;
+            int head = 0;
+            int tail = 0;
+            queue[tail++] = i;
+            while (head < tail) {
+                double[] a = dots.get(queue[head++]);
+                for (int j = 0; j < n; j++) {
+                    double[] b = dots.get(j);
+                    if (group[j] < 0 && Math.hypot(a[0] - b[0], a[1] - b[1]) <= DOT_REACH) {
+                        group[j] = i;
+                        queue[tail++] = j;
+                    }
+                }
+            }
+            if (tail >= DOT_CHAIN) {
+                for (int k = 0; k < tail; k++) {
+                    kept.add(dots.get(queue[k]));
+                }
+            }
+        }
+        return kept;
     }
 
     /**

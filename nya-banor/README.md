@@ -25,3 +25,8 @@ sortera dem. Säg sedan till Claude "lägg in de nya banorna".
 
 Mappen töms när banorna är inlagda. Inget här skickas upp till GitHub eller
 Bitbucket utom den här texten.
+
+## datum
+#5 = 2026-01-31
+#6 = 2026-01-31
+sprinten i sundsvall 2026-02-14
