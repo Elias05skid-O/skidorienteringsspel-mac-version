@@ -84,4 +84,5 @@ Använd bara kartor du har tillstånd att använda.
 
 Spelet läser de gröna spåren på kartan: tjocka linjer är breda spår, tunna
 eller streckade är smala spår. Med en GPX-fil från loppet i `gpx/` används din
-riktiga fart på varje sorts spår, annars en standardfart.
+riktiga fart på varje sorts spår, annars en standardfart från GPX-banorna med
+samma distans.

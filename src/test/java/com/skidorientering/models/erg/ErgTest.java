@@ -31,8 +31,10 @@ class ErgTest {
 
     @Test
     void onlyTheOfferedBoostsCanBeChosen() {
-        assertEquals(14, ErgSettings.BOOST_STEPS.size());
-        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class, () -> new ErgSettings(35));
+        assertEquals(61, ErgSettings.BOOST_STEPS.size());
+        assertEquals(150, ErgSettings.BOOST_STEPS.get(30));
+        assertEquals(500.0 / 30, new ErgSettings(300).mapMetersPerSecond(500.0 / 120), 1e-9, "500 m in 0:30");
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class, () -> new ErgSettings(33));
     }
 
     @Test

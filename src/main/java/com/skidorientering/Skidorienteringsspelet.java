@@ -273,6 +273,17 @@ public final class Skidorienteringsspelet {
     private static RaceView createView(CourseInfo course, RaceSetup setup, String speedSource) {
         RaceView view = new RaceView(course.displayName(), course.roundAndDateDisplayName(), setup.map(),
                 speedSource);
+        // The sharper map takes a few seconds to make: the race starts without it.
+        Thread sharper = new Thread(() -> {
+            try {
+                CourseCatalog.loadDetail(course).ifPresent(d ->
+                        SwingUtilities.invokeLater(() -> view.showDetail(d.image(), d.scale())));
+            } catch (IOException | RuntimeException | OutOfMemoryError e) {
+                System.err.println("Varning: ingen skarpare karta: " + e.getMessage());
+            }
+        }, "skarpare-karta");
+        sharper.setDaemon(true);
+        sharper.start();
         CourseLayout layout = setup.layout();
         if (layout != null) {
             view.showCourse(toPoint(layout.start()), layout.controls().stream().map(Skidorienteringsspelet::toPoint)

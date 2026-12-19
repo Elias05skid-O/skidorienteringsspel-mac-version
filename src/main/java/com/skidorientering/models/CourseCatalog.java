@@ -658,6 +658,30 @@ public final class CourseCatalog {
         return new MapImage(shown, geo);
     }
 
+    /**
+     * Makes a sharper copy of the map image of a course for showing it zoomed in, see {@link MapDetail}.
+     * @param course the course
+     * @return the sharper copy, or empty if the map image is too large for one
+     * @throws IOException if the image could not be read
+     */
+    public static Optional<MapDetail> loadDetail(CourseInfo course) throws IOException {
+        BufferedImage shown = loadMap(course).image();
+        Optional<MapCache.Entry> saved = MapCache.read(course.imageResource());
+        BufferedImage original;
+        try (InputStream in = open(course.imageResource())) {
+            original = ImageIO.read(in);
+        }
+        if (original == null) {
+            throw new IOException("Kan inte läsa kartbilden " + course.imageResource());
+        }
+        int scaledWidth = saved.map(MapCache.Entry::scaledWidth).orElse(original.getWidth());
+        int left = saved.map(MapCache.Entry::left).orElse(0);
+        int top = saved.map(MapCache.Entry::top).orElse(0);
+        double originalScale = original.getWidth() / (double) scaledWidth;
+        return Optional.ofNullable(MapDetail.of(original, originalScale, left, top, shown.getWidth(),
+                shown.getHeight()));
+    }
+
     /** Where the map lies on the earth, from its KMZ file, or null if it has none or it could not be read. */
     private static GeoReference readGeo(CourseInfo course) {
         if (course.geoResource() == null) {

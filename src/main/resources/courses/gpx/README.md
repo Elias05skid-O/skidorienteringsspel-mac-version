@@ -39,8 +39,11 @@ och en varning skrivs ut i terminalen.
 
 ## Utan GPX-fil
 
-Banor utan GPX-fil får standardfart: 15 km/h på brett spår, 75 % av det på
-smalt spår och 25 % utanför spåren. Med höjddata går det ungefär hälften så
+Banor utan GPX-fil får standardfart från GPX-banorna: medelfarten på brett och
+smalt spår i GPX-spåren med samma distans (sprint, medel, lång), eller i alla
+GPX-spår om ingen har samma distans. Den sparas i `standardfart.properties` och
+mäts om av `tools/webb/exportera.sh` när du lägger till GPX-filer. Utanför
+spåren går det 25 % av farten på brett spår. Med höjddata går det ungefär hälften så
 fort i en 10 % uppförsbacke och 40 % fortare i en 10 % nedförsbacke. Vill du att spelet ska gå fortare eller
 långsammare än loppet, ändra `SPEED_BOOST_PERCENT` i `RaceSetup.java` (nu 21 %,
 alltså 21 % snabbare än loppet). I läget "Följ spåren" går det 50 % fortare

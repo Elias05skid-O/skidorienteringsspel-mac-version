@@ -54,8 +54,9 @@ den. `bleak` behövs inte för det. Startar du spelet med
 
 Du åker exakt så långt på kartan som SkiErgen säger: 2:00 per 500 m på
 SkiErgen är 500 m på kartan på 2 minuter, och spelet går i verklig tid. Innan
-du startar kan du välja att åka fortare än du drar, från +5 % till +100 %.
-Vid +100 % blir 2:00 på SkiErgen 1:00 per 500 m på kartan. Spår och lutning
+du startar kan du välja att åka fortare än du drar, från +5 % till +300 %
+i steg om 5 %. Vid +100 % blir 2:00 på SkiErgen 1:00 per 500 m på kartan, vid
++300 % 0:30. Spår och lutning
 ändrar inte farten.
 
 ## Annan anslutning

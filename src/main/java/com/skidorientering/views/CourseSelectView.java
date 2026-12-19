@@ -294,12 +294,14 @@ public class CourseSelectView {
         JSlider slider = new JSlider(0, steps.size() - 1, steps.indexOf(ergSettings.boostPercent()));
         slider.setOpaque(false);
         slider.setSnapToTicks(true);
-        slider.setMajorTickSpacing(1);
+        // A tick every 25 % and a longer one every 100 %.
+        slider.setMinorTickSpacing(25 / ErgSettings.BOOST_STEP);
+        slider.setMajorTickSpacing(100 / ErgSettings.BOOST_STEP);
         slider.setPaintTicks(true);
         Hashtable<Integer, JLabel> labels = new Hashtable<>();
         for (int i = 0; i < steps.size(); i++) {
             int percent = steps.get(i);
-            if (percent == 0 || percent == 20 || percent == 50 || percent == 100) {
+            if (percent % 100 == 0) {
                 JLabel label = new JLabel(percent == 0 ? "Verklig" : "+" + percent + " %");
                 label.setFont(Theme.font(Font.PLAIN, 12));
                 labels.put(i, label);

@@ -1,17 +1,23 @@
 package com.skidorientering.models.erg;
 
 import java.util.List;
+import java.util.stream.IntStream;
 
 /**
  * What the player chooses before skiing with the SkiErg. On the map the skier moves exactly as far as the
  * SkiErg says, made faster by the boost: at 0 % a pace of 2:00 per 500 m on the SkiErg takes the skier 500 m
- * across the map in 2 minutes, at 100 % in 1 minute.
+ * across the map in 2 minutes, at 100 % in 1 minute and at 300 % in 30 seconds.
  * @param boostPercent how much faster than the pulling the skier goes on the map, in percent; one of
  *                     {@link #BOOST_STEPS}
  */
 public record ErgSettings(int boostPercent) {
-    /** The boosts the player can choose between, in percent. */
-    public static final List<Integer> BOOST_STEPS = List.of(0, 5, 10, 15, 20, 25, 30, 40, 50, 60, 70, 80, 90, 100);
+    /** The boosts are chosen in steps this large, in percent. */
+    public static final int BOOST_STEP = 5;
+    /** The largest boost, in percent: four times as fast as the pulling. */
+    public static final int MAX_BOOST = 300;
+    /** The boosts the player can choose between, in percent: 0, 5, 10 ... 300. */
+    public static final List<Integer> BOOST_STEPS =
+            IntStream.rangeClosed(0, MAX_BOOST / BOOST_STEP).map(i -> i * BOOST_STEP).boxed().toList();
 
     /** The settings at first: the real speed. */
     public static final ErgSettings STANDARD = new ErgSettings(0);

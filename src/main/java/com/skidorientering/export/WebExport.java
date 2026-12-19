@@ -4,6 +4,7 @@ import com.skidorientering.models.CompetitionCategory;
 import com.skidorientering.models.CompetitionEvent;
 import com.skidorientering.models.CourseCatalog;
 import com.skidorientering.models.CourseInfo;
+import com.skidorientering.models.MapDetail;
 import com.skidorientering.models.RaceProgress;
 import com.skidorientering.models.RaceSetup;
 import com.skidorientering.models.gps.ElevationModel;
@@ -34,6 +35,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.stream.Stream;
 
 /**
@@ -43,6 +45,7 @@ import java.util.stream.Stream;
  * <pre>
  *   data/catalog.json                  the competitions, classes and courses, in the order the menu shows them
  *   data/courses/&lt;id&gt;/map.png          the map image
+ *   data/courses/&lt;id&gt;/map-detail.jpg   a sharper map image for zooming in, if there is room for one
  *   data/courses/&lt;id&gt;/preview.jpg      a smaller map for the course list
  *   data/courses/&lt;id&gt;/trails.png       the kind of trail at each pixel: black none, grey narrow, white wide
  *   data/courses/&lt;id&gt;/course.json      the course, speeds, heights and trail network
@@ -57,6 +60,10 @@ public final class WebExport {
             DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.forLanguageTag("sv-SE"));
     /** The longest side of the preview image, in pixels. */
     private static final int PREVIEW_SIZE = 1000;
+    /** The sharper map image for zooming in, see {@link MapDetail}. */
+    private static final String DETAIL_FILE = "map-detail.jpg";
+    /** JPEG quality of the sharper map: high, so thin lines get no blotches around them. */
+    private static final float DETAIL_QUALITY = 0.9f;
 
     private WebExport() {
     }
@@ -97,7 +104,13 @@ public final class WebExport {
             writePng(opaque(setup.map()), folder.resolve("map.png"));
             writeJpeg(preview(setup.map()), folder.resolve("preview.jpg"));
             writePng(trails(setup), folder.resolve("trails.png"));
-            Files.writeString(folder.resolve("course.json"), courseJson(course, id, setup), StandardCharsets.UTF_8);
+            Optional<MapDetail> detail = CourseCatalog.loadDetail(course);
+            Files.deleteIfExists(folder.resolve(DETAIL_FILE));
+            if (detail.isPresent()) {
+                writeJpeg(detail.get().image(), folder.resolve(DETAIL_FILE), DETAIL_QUALITY);
+            }
+            Files.writeString(folder.resolve("course.json"), courseJson(course, id, setup, detail),
+                    StandardCharsets.UTF_8);
             System.out.printf(Locale.ROOT, "%s → %s (%.1f s)%n", course.displayName(), id,
                     (System.nanoTime() - started) / 1e9);
         }
@@ -175,7 +188,8 @@ public final class WebExport {
 
     // ---------------------------------------------------------------- one course
 
-    private static String courseJson(CourseInfo course, String id, RaceSetup setup) {
+    private static String courseJson(CourseInfo course, String id, RaceSetup setup,
+                                     Optional<MapDetail> detail) {
         CourseLayout layout = setup.layout();
         SkiSpeedModel speeds = setup.speeds();
         Json json = new Json();
@@ -186,6 +200,10 @@ public final class WebExport {
         json.key("width").value(Integer.toString(setup.map().getWidth()));
         json.key("height").value(Integer.toString(setup.map().getHeight()));
         json.key("metersPerPixel").value(Json.number(setup.metersPerPixel()));
+        if (detail.isPresent()) {
+            json.key("detail").value(Json.string(DETAIL_FILE));
+            json.key("detailScale").value(Json.number(detail.get().scale()));
+        }
         json.key("punchShare").value(Json.number(RaceProgress.PUNCH_SHARE));
 
         json.key("course").open('{');
@@ -314,10 +332,14 @@ public final class WebExport {
     }
 
     private static void writeJpeg(BufferedImage image, Path file) throws IOException {
+        writeJpeg(image, file, 0.85f);
+    }
+
+    private static void writeJpeg(BufferedImage image, Path file, float quality) throws IOException {
         ImageWriter writer = ImageIO.getImageWritersByFormatName("jpeg").next();
         ImageWriteParam param = writer.getDefaultWriteParam();
         param.setCompressionMode(ImageWriteParam.MODE_EXPLICIT);
-        param.setCompressionQuality(0.85f);
+        param.setCompressionQuality(quality);
         Files.deleteIfExists(file);
         try (ImageOutputStream out = ImageIO.createImageOutputStream(file.toFile())) {
             writer.setOutput(out);

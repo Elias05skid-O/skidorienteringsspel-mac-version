@@ -168,7 +168,7 @@ public record RaceSetup(CourseInfo course, BufferedImage map, TerrainMap terrain
         }, WORKERS);
         TerrainMap terrain = TerrainMap.analyse(map);
 
-        SkiSpeedModel speeds = SkiSpeedModel.standard();
+        SkiSpeedModel speeds = SkiSpeedModel.standard(course.distance());
         ElevationModel elevation = null;
         if (geo.isPresent()) {
             try {

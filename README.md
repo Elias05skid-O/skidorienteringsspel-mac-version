@@ -77,8 +77,8 @@ under kartan väljer du hur fort det ska gå:
 - **Verklig fart**: du åker exakt så långt på kartan som SkiErgen säger. Drar
   du 2:00 per 500 m åker du 500 m på kartan på 2 minuter. Spelet går då i
   verklig tid.
-- **+5 % till +100 %**: fortare än du drar. Vid +100 % blir 2:00 på SkiErgen
-  1:00 per 500 m på kartan.
+- **+5 % till +300 %** (i steg om 5 %): fortare än du drar. Vid +100 % blir
+  2:00 på SkiErgen 1:00 per 500 m på kartan, vid +300 % 0:30.
 
 Spår och lutning ändrar inte farten med SkiErgen, det är din dragning som är
 farten. Åkaren följer spåren precis som i **Följ spåren**: A eller ← svänger

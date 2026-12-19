@@ -69,6 +69,10 @@ public final class RaceView {
     private final JFrame frame;
     private final MapPanel mapPanel;
     private final BufferedImage map;
+    /** A sharper copy of the map for zooming in, once it has been made; else null. Only on the Swing thread. */
+    private BufferedImage detail;
+    /** How many pixels of {@link #detail} there are on each pixel of {@link #map}. */
+    private double detailScale = 1;
     private final String speedSource;
     private RaceStatus status;
     /** The zoom chosen with the mouse wheel, on top of the zoom that fits the leg. */
@@ -99,6 +103,17 @@ public final class RaceView {
     private RaceInputListener inputListener;
     private String toast;
     private long toastUntil;
+
+    /**
+     * Shows a sharper copy of the map when zoomed in. Call on the Swing thread.
+     * @param image the sharper copy, covering the same area as the map
+     * @param scale how many of its pixels there are on each pixel of the map
+     */
+    public void showDetail(BufferedImage image, double scale) {
+        detail = image;
+        detailScale = scale;
+        mapPanel.repaint();
+    }
 
     /**
      * Creates the race window.
@@ -317,7 +332,13 @@ public final class RaceView {
             lastOnMap = onMap;
             AffineTransform screen = g2.getTransform();
             g2.transform(onMap);
-            g2.drawImage(map, 0, 0, null);
+            // Zoomed in (counting Retina screens), the sharper map is drawn over the same area.
+            double onScreen = cameraZoom * Math.abs(screen.getScaleX());
+            if (detail != null && onScreen > 1.1) {
+                g2.drawImage(detail, 0, 0, map.getWidth(), map.getHeight(), null);
+            } else {
+                g2.drawImage(map, 0, 0, null);
+            }
             Point2D at = onMap.transform(status.position(), null);
             List<Point2D> tail = status.tail().stream().map(p -> onMap.transform(p, null)).toList();
             if (finish != null) {
