@@ -9,3 +9,7 @@ dist/
 .idea/
 *.iml
 out/
+
+# Inkorgen för nya banor: bara beskrivningen sparas i git
+nya-banor/*
+!nya-banor/README.md

@@ -139,6 +139,8 @@ still.
 
 ## Lägga till banor
 
+Enklast: lägg PNG-, KMZ- och GPX-filerna i `nya-banor/` och be Claude lägga in dem, se `nya-banor/README.md`.
+
 Se `src/main/resources/courses/README.md` för kartor (PNG + KMZ från Livelox),
 `src/main/resources/courses/gpx/README.md` för GPX-filer och
 `src/main/resources/elevation/README.md` för höjddata.
