@@ -57,6 +57,11 @@ public final class TrailFollower {
     private static final double DIRECTION_LENGTH = 12;
     /** The arrow points at the trail this far ahead, in pixels. */
     private static final double HEADING_LENGTH = 5;
+    /**
+     * How far along to look, in map pixels, to tell which of two trails that leave in the same direction is
+     * the left one: they part further on.
+     */
+    private static final double LATER_LENGTH = 30;
 
     /** The choice for the next junction. */
     public enum Turn {
@@ -110,7 +115,7 @@ public final class TrailFollower {
      * A way to leave a junction: along an edge, forwards or backwards, after the hops through the junction
      * that lead to it.
      */
-    private record Option(int edge, boolean forward, double relative, List<Hop> via, MapPoint ahead) {
+    private record Option(int edge, boolean forward, double relative, double later, List<Hop> via, MapPoint ahead) {
     }
 
     private final TrailGraph graph;
@@ -288,7 +293,8 @@ public final class TrailFollower {
                     // The same trail traced twice by the thinning, side by side, is one way, not two.
                     boolean twin = options.stream().anyMatch(o -> o.ahead().distanceTo(ahead) <= SAME_TRAIL);
                     if (!twin) {
-                        options.add(new Option(e, fwd, angleBetween(arriving, leaving), at.getValue(), ahead));
+                        double later = angleBetween(arriving, direction(e, fwd, LATER_LENGTH));
+                        options.add(new Option(e, fwd, angleBetween(arriving, leaving), later, at.getValue(), ahead));
                     }
                 }
             }
@@ -390,7 +396,7 @@ public final class TrailFollower {
             return options.getFirst();
         }
         List<Option> byRelative = new ArrayList<>(options);
-        byRelative.sort(Comparator.comparingDouble(Option::relative));
+        byRelative.sort(Comparator.comparingDouble(Option::relative).thenComparingDouble(Option::later));
         Option leftmost = byRelative.getFirst();
         Option rightmost = byRelative.getLast();
         Option straightest = options.stream()
@@ -408,11 +414,18 @@ public final class TrailFollower {
         boolean fork = byRelative.size() == 2 && Math.abs(leftmost.relative()) <= FORK
                 && Math.abs(rightmost.relative()) <= FORK
                 && rightmost.relative() - leftmost.relative() >= FORK_APART;
+        // Two trails that both go on ahead, close to each other in direction, are neither clearly left nor
+        // right: then right takes the one to the right of the trail straight on, so that every trail out of
+        // every junction can be chosen, and the same for left.
+        boolean rightAhead = rightmost != straightest && Math.abs(rightmost.relative()) <= FORK
+                && Math.abs(straightest.relative()) <= FORK;
+        boolean leftAhead = leftmost != straightest && Math.abs(leftmost.relative()) <= FORK
+                && Math.abs(straightest.relative()) <= FORK;
         Option chosen = null;
         if (planned == Turn.RIGHT
-                && (waiting || fork || isRight(rightmost, byRelative.get(byRelative.size() - 2)))) {
+                && (waiting || fork || rightAhead || isRight(rightmost, byRelative.get(byRelative.size() - 2)))) {
             chosen = rightmost;
-        } else if (planned == Turn.LEFT && (waiting || fork || isLeft(leftmost, byRelative.get(1)))) {
+        } else if (planned == Turn.LEFT && (waiting || fork || leftAhead || isLeft(leftmost, byRelative.get(1)))) {
             chosen = leftmost;
         } else if (planned == Turn.STRAIGHT) {
             chosen = straight;

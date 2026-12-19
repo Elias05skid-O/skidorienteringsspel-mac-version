@@ -694,7 +694,12 @@ public final class TrailGraph {
                                 && hiddenShare(end, p) >= HIDDEN_SHARE;
                         boolean twoEnds = d <= ENDS_REACH && off <= TOUCH_ANGLE
                                 && endTowards(edges.get(e), i, end, degree);
-                        if (!ahead && !touching && !underCourse && !facing && !hiddenCorner && !twoEnds) {
+                        // A dashed trail with a long gap between two dashes: this end of a real piece of trail
+                        // (not a speck of green) points at the other end, and the other end points roughly
+                        // back, even if its last dash bends away.
+                        boolean dashGap = d <= FACING_REACH && off <= BRIDGE_ANGLE && edge.length() >= MIN_ISLAND
+                                && endTowards(edges.get(e), i, end, degree);
+                        if (!ahead && !touching && !underCourse && !facing && !hiddenCorner && !twoEnds && !dashGap) {
                             continue;
                         }
                         double score = d * (1 + off);

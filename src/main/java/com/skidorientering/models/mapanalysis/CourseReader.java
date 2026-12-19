@@ -42,6 +42,12 @@ public final class CourseReader {
     /** The outer finish circle is this much larger than the inner one, at least and at most. */
     private static final double MIN_FINISH_RATIO = 1.15;
     private static final double MAX_FINISH_RATIO = 1.8;
+    /**
+     * A control ring is about as large as the finish rings (5 and 7 mm on the map). Digits in the control
+     * numbers, such as 6, 8, 9 and 0, are much smaller round shapes: on maps with large numbers there can be more
+     * of them than controls, so rings smaller than this share of the finish's outer ring are not controls.
+     */
+    private static final double MIN_CONTROL_SHARE_OF_FINISH = 0.5;
     /** The side of the start triangle compared with the control circle radius, roughly. */
     /** The sizes of the start triangle side to try first, compared with the control radius. */
     private static final double[] ROUGH_TRIANGLE_SIZES = {2.3, 1.85};
@@ -62,6 +68,12 @@ public final class CourseReader {
     private static final int MAX_LEG_OPTIONS = 200;
     /** The length of a drawn stub of a leg, compared with the control radius. */
     private static final double STUB_LENGTH = 5;
+    /**
+     * How far to the side of the centers a leg may be drawn, as a share of the control radius. Map makers
+     * sometimes move a short leg to the side so that it does not hide something on the map.
+     */
+    private static final double MAX_SIDE_SHIFT = 1.0;
+    private static final int SIDE_SHIFT_STEPS = 8;
     /** Legs leaving a point closer than this, in degrees, go the same way. */
     private static final double SAME_DIRECTION_DEGREES = 12;
     /** A leg the map maker has cut in places still has this much of its line drawn. */
@@ -151,12 +163,12 @@ public final class CourseReader {
 
     private CourseLayout read(List<MapPoint> track) throws CourseNotFoundException {
         List<Symbol> symbols = symbols(findCircles());
-        double controlRadius = controlRadius(symbols);
         // The finish rings are larger than a control. Legs crossing inside a control can look like an inner
         // ring, so the double symbol with the largest outer ring is the finish.
         Symbol finish = symbols.stream().filter(CourseReader::isFinish)
                 .max(Comparator.comparingDouble(s -> s.radii().getLast()))
                 .orElseThrow(() -> new CourseNotFoundException("hittar inget mål (två ringar i varandra)"));
+        double controlRadius = controlRadius(symbols, finish.radii().getLast() * MIN_CONTROL_SHARE_OF_FINISH);
         List<Point> controls = new ArrayList<>();
         for (Symbol s : symbols) {
             double outer = s.radii().getLast();
@@ -378,11 +390,11 @@ public final class CourseReader {
         return symbols;
     }
 
-    /** The control circle radius is the most common size of a single ring. */
-    private static double controlRadius(List<Symbol> symbols) throws CourseNotFoundException {
+    /** The control circle radius is the most common size of a single ring, of the rings large enough. */
+    private static double controlRadius(List<Symbol> symbols, double smallest) throws CourseNotFoundException {
         Map<Long, Integer> counts = new HashMap<>();
         for (Symbol s : symbols) {
-            if (s.radii().size() == 1) {
+            if (s.radii().size() == 1 && s.radii().getFirst() >= smallest) {
                 long r = Math.round(s.radii().getFirst());
                 for (long near = r - 1; near <= r + 1; near++) {
                     counts.merge(near, 1, Integer::sum);
@@ -622,6 +634,9 @@ public final class CourseReader {
         for (int[] leg : stubLegs(points, legs, missing, controlRadius)) {
             guesses.merge(leg[0] * 100_000L + leg[1], leg, (a, b) -> a[2] >= b[2] ? a : b);
         }
+        for (int[] leg : shiftedLegs(points, missing, controlRadius)) {
+            guesses.merge(leg[0] * 100_000L + leg[1], leg, (a, b) -> a[2] >= b[2] ? a : b);
+        }
         List<int[]> candidates = new ArrayList<>(guesses.values());
         candidates.sort(Comparator.comparingInt((int[] l) -> l[2]).reversed());
         List<List<int[]>> options = new ArrayList<>();
@@ -716,6 +731,78 @@ public final class CourseReader {
             }
         }
         return stubs;
+    }
+
+    /**
+     * Legs drawn beside the line between the centers, moved to the side at one or both ends: the best such
+     * line between two points that lack legs is purple nearly all the way.
+     * @return the shifted legs, with half the share of the line that is drawn, in thousandths, last
+     */
+    private List<int[]> shiftedLegs(List<Point> points, int[] missing, double controlRadius) {
+        double gap = controlRadius * LEG_GAP;
+        List<int[]> shifted = new ArrayList<>();
+        for (int i = 0; i < points.size(); i++) {
+            for (int j = i + 1; j < points.size(); j++) {
+                if (missing[i] <= 0 || missing[j] <= 0) {
+                    continue;
+                }
+                Point a = points.get(i);
+                Point b = points.get(j);
+                double length = Math.hypot(b.x() - a.x(), b.y() - a.y());
+                double sideX = -(b.y() - a.y()) / length;
+                double sideY = (b.x() - a.x()) / length;
+                double best = 0;
+                for (int sa = -SIDE_SHIFT_STEPS; sa <= SIDE_SHIFT_STEPS; sa++) {
+                    double shiftA = a.reach() * MAX_SIDE_SHIFT * sa / SIDE_SHIFT_STEPS;
+                    for (int sb = -SIDE_SHIFT_STEPS; sb <= SIDE_SHIFT_STEPS; sb++) {
+                        double shiftB = b.reach() * MAX_SIDE_SHIFT * sb / SIDE_SHIFT_STEPS;
+                        best = Math.max(best, lineCoverage(points, i, j, a.x() + sideX * shiftA, a.y() + sideY * shiftA,
+                                b.x() + sideX * shiftB, b.y() + sideY * shiftB, gap));
+                    }
+                }
+                if (best >= MIN_LEG_COVERAGE) {
+                    shifted.add(new int[]{i, j, (int) Math.round(best * 500)});
+                }
+            }
+        }
+        return shifted;
+    }
+
+    /**
+     * The share of a line between two places that is purple, outside the circles of the two points it joins
+     * (and their gaps) and outside every other circle.
+     */
+    private double lineCoverage(List<Point> points, int from, int to, double ax, double ay, double bx, double by,
+                                double gap) {
+        Point a = points.get(from);
+        Point b = points.get(to);
+        double length = Math.hypot(bx - ax, by - ay);
+        if (length < 1) {
+            return 0;
+        }
+        double ux = (bx - ax) / length;
+        double uy = (by - ay) / length;
+        int hits = 0;
+        int total = 0;
+        for (double d = 0; d <= length; d++) {
+            double x = ax + ux * d;
+            double y = ay + uy * d;
+            if (Math.hypot(x - a.x(), y - a.y()) < a.reach() + gap || Math.hypot(x - b.x(), y - b.y()) < b.reach() + gap) {
+                continue;
+            }
+            boolean hidden = false;
+            for (int k = 0; k < points.size() && !hidden; k++) {
+                Point p = points.get(k);
+                hidden = k != from && k != to && Math.hypot(x - p.x(), y - p.y()) < p.reach() + gap;
+            }
+            if (!hidden) {
+                total++;
+                if (purpleBeside(x, y, ux, uy)) {
+                    hits++;
+                }
+            }
+        }
+        return total < 10 ? 0 : hits / (double) total;
     }
 
     /** True if a leg already leaves point {@code from} in about the direction of point {@code to}. */
