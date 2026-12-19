@@ -84,6 +84,12 @@ public final class WebExport {
                 System.out.println("Hoppar över " + course.displayName() + ": " + setup.layoutProblem());
                 continue;
             }
+            // Courses where controls outside the map were left out get new numbers and joined legs: that
+            // was not good enough, so the web version leaves them out.
+            if (!setup.layout().joinedLegs().isEmpty()) {
+                System.out.println("Hoppar över " + course.displayName() + ": kontroller utanför kartan");
+                continue;
+            }
             String id = uniqueId(course, ids);
             ids.put(course, id);
             Path folder = courses.resolve(id);
