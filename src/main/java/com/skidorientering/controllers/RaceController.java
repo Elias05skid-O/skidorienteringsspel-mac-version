@@ -66,9 +66,11 @@ public final class RaceController implements RaceInputListener {
     /** With a game controller: how long a boost lasts, in real seconds. */
     static final double BOOST_SECONDS = 5;
     /** With a game controller: how long the boost takes to charge, in real seconds. */
-    static final double BOOST_CHARGE_SECONDS = 20;
+    static final double BOOST_CHARGE_SECONDS = 30;
     /** With a game controller: the boost gives full gas and this much more speed. */
     static final double BOOST_FACTOR = 1.5;
+    /** Everyone skis this much faster than the course's speeds say (1.1 = 10 % faster), as in the web game. */
+    static final double SPEED_FACTOR = 1.1;
 
     private final RaceSetup setup;
     private final SkiingMode mode;
@@ -481,7 +483,7 @@ public final class RaceController implements RaceInputListener {
     }
 
     private double speed(TrailType trail, double grade) {
-        return setup.speeds().speedKmh(trail, Double.isNaN(grade) ? 0 : grade) * mode.getSpeedFactor()
+        return setup.speeds().speedKmh(trail, Double.isNaN(grade) ? 0 : grade) * SPEED_FACTOR * mode.getSpeedFactor()
                 * effort / (double) NORMAL_EFFORT;
     }
 

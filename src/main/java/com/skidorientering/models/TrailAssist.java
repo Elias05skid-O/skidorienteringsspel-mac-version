@@ -20,14 +20,25 @@ public final class TrailAssist {
     private static final double START_DEGREES = 40;
     /** … and while following, this far keeps following (so a slight wobble does not drop the trail). */
     private static final double KEEP_DEGREES = 60;
-    /** How far ahead along the trail the direction aims, in meters: smooths the bends. */
-    private static final double AHEAD_METERS = 6;
-    /** How strongly the skier is pulled in towards the middle of the trail. */
+    /**
+     * The trail's direction is judged over this far ahead, in meters: long enough that the small steps of the
+     * drawn trail do not count.
+     */
+    private static final double JUDGE_METERS = 8;
+    /** The skier aims at the middle of the trail this far ahead, in meters: shorter is more exact. */
+    private static final double AIM_METERS = 5;
+    /**
+     * Where aiming does not work (a stretch that turns back near a junction), the skier goes along the trail's
+     * direction and is pulled in towards its middle this strongly instead.
+     */
     private static final double PULL = 0.6;
+    /** Aiming is used only when the aim is at most this far from the trail's direction, in degrees. */
+    private static final double AIM_DEGREES = 60;
 
     private final TrailGraph graph;
     private final double capture;
-    private final double ahead;
+    private final double judge;
+    private final double aim;
     private final double cell;
     /** For each edge, the distance along it at each of its points. */
     private final double[][] distances;
@@ -42,7 +53,8 @@ public final class TrailAssist {
     public TrailAssist(TrailGraph graph, double metersPerPixel) {
         this.graph = graph;
         this.capture = CAPTURE_METERS / metersPerPixel;
-        this.ahead = AHEAD_METERS / metersPerPixel;
+        this.judge = JUDGE_METERS / metersPerPixel;
+        this.aim = AIM_METERS / metersPerPixel;
         this.cell = Math.max(8, capture * 2);
         distances = new double[graph.edgeCount()][];
         for (int e = 0; e < graph.edgeCount(); e++) {
@@ -118,11 +130,11 @@ public final class TrailAssist {
                     // Along the trail the way the skier steers, aiming a bit ahead so bends are followed smoothly.
                     int forward = dx * dirX + dy * dirY >= 0 ? 1 : -1;
                     double along = distances[stretch[0]][i - 1] + t * Math.sqrt(lengthSquared);
-                    MapPoint target = edge.pointAt(along + forward * ahead);
-                    double tx = target.x() - nearX;
-                    double ty = target.y() - nearY;
+                    MapPoint ahead = edge.pointAt(along + forward * judge);
+                    double tx = ahead.x() - nearX;
+                    double ty = ahead.y() - nearY;
                     double length = Math.hypot(tx, ty);
-                    if (length < ahead * 0.3) {
+                    if (length < judge * 0.3) {
                         // At the end of the stretch: its own direction.
                         tx = dx * forward;
                         ty = dy * forward;
@@ -130,6 +142,7 @@ public final class TrailAssist {
                     }
                     tx /= length;
                     ty /= length;
+                    // Whether the trail goes the way steered is judged by the trail's own direction …
                     double match = tx * dirX + ty * dirY;
                     if (match < limit) {
                         continue;
@@ -138,7 +151,9 @@ public final class TrailAssist {
                     double score = match - 0.2 * gap / capture;
                     if (score > bestScore) {
                         bestScore = score;
-                        best = new double[] {tx, ty, nearX, nearY, gap};
+                        // … but the skier aims at the middle of the trail a bit ahead, which brings it back on.
+                        MapPoint target = edge.pointAt(along + forward * aim);
+                        best = new double[] {tx, ty, nearX, nearY, gap, target.x(), target.y()};
                     }
                 }
             }
@@ -148,7 +163,13 @@ public final class TrailAssist {
             return new double[] {dirX, dirY};
         }
         following = true;
-        // Pulled in towards the middle of the trail, more the further out the skier is.
+        double ax = best[5] - at.x();
+        double ay = best[6] - at.y();
+        double aimLength = Math.hypot(ax, ay);
+        if (aimLength > aim * 0.5 && (ax * best[0] + ay * best[1]) / aimLength >= Math.cos(Math.toRadians(AIM_DEGREES))) {
+            return new double[] {ax / aimLength, ay / aimLength};
+        }
+        // Along the trail's direction, pulled in towards its middle the more the further out the skier is.
         double gap = best[4];
         double pull = gap > 0 ? PULL * Math.min(1, gap / capture) / gap : 0;
         double x = best[0] + (best[2] - at.x()) * pull;
