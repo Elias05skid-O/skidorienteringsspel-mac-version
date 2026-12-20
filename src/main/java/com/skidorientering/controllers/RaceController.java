@@ -69,8 +69,8 @@ public final class RaceController implements RaceInputListener {
     static final double BOOST_CHARGE_SECONDS = 30;
     /** With a game controller: the boost gives full gas and this much more speed. */
     static final double BOOST_FACTOR = 1.5;
-    /** Everyone skis this much faster than the course's speeds say (1.1 = 10 % faster), as in the web game. */
-    static final double SPEED_FACTOR = 1.1;
+    /** Everyone skis this much faster than the course's speeds say (1.133: 10 % and then 3 % more), as in the web game. */
+    static final double SPEED_FACTOR = 1.133;
 
     private final RaceSetup setup;
     private final SkiingMode mode;
