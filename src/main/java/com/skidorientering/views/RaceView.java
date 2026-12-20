@@ -57,8 +57,15 @@ public final class RaceView {
     private static final double MAX_ZOOM = 4;
     /** The zoom when following the skier without a course. */
     private static final double FOLLOW_ZOOM = 1.5;
-    /** How much of the window height a leg takes; the rest is room for route choices. */
-    private static final double LEG_SHARE = 0.6;
+    /** The skier and the next control fill at most this share of the window's width and height … */
+    private static final double FRAME_WIDTH = 0.8;
+    private static final double FRAME_HEIGHT = 0.55;
+    /** … with this much room round them, in control radiuses … */
+    private static final double FRAME_PAD = 2.5;
+    /** … and never closer in than this many control radiuses across, so there is always some map round them. */
+    private static final double FRAME_MIN = 12;
+    /** The frame sits this share of the window's height above the middle: the help is at the bottom. */
+    private static final double FRAME_LIFT = 0.05;
     /** The camera stays still while the skier is within this share of the window from the middle. */
     private static final double FREE_SHARE_X = 0.38;
     private static final double FREE_SHARE_Y = 0.36;
@@ -67,8 +74,10 @@ public final class RaceView {
     /** When reading ahead, the skier and the two controls fill at most this share of the window. */
     private static final double READ_AHEAD_WIDTH = 0.7;
     private static final double READ_AHEAD_HEIGHT = 0.7;
-    /** How quickly the camera turns and moves to a new place, in seconds. */
-    private static final double CAMERA_SECONDS = 0.35;
+    /** How quickly the camera turns and moves to a new place, and zooms, in seconds (the player's own zoom with
+     * the scroll wheel is at once). */
+    private static final double CAMERA_SECONDS = 0.25;
+    private static final double ZOOM_SECONDS = 0.15;
     private static final Color NEXT = new Color(230, 40, 40);
     private static final Color DONE = new Color(20, 160, 70);
     private static final Color COURSE = new Color(177, 97, 254);
@@ -97,6 +106,8 @@ public final class RaceView {
     private RaceStatus status;
     /** The zoom chosen with the mouse wheel, on top of the zoom that fits the leg. */
     private double userZoom = 1;
+    /** The player's zoom the camera last showed, so a new one shows at once. */
+    private double shownUserZoom;
     /**
      * How much the player has turned the map. On a shared screen this is the whole turn (north up at the
      * start, only the player turns it); else it comes on top of the turn that puts the leg up, and is 0 at
@@ -686,20 +697,27 @@ public final class RaceView {
                 cameraZoom = target[3];
                 cameraPlaced = true;
             } else {
+                // The scroll wheel zooms at once.
+                if (shownUserZoom > 0 && userZoom != shownUserZoom) {
+                    cameraZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, cameraZoom * userZoom / shownUserZoom));
+                }
                 double seconds = Math.min(0.1, (now - cameraNanos) / 1e9);
                 double step = 1 - Math.exp(-seconds / CAMERA_SECONDS);
+                double zoomStep = 1 - Math.exp(-seconds / ZOOM_SECONDS);
                 cameraX += (target[0] - cameraX) * step;
                 cameraY += (target[1] - cameraY) * step;
                 double turn = target[2] - cameraTurn;
                 cameraTurn += Math.atan2(Math.sin(turn), Math.cos(turn)) * step;
-                cameraZoom += (target[3] - cameraZoom) * step;
+                cameraZoom += (target[3] - cameraZoom) * zoomStep;
             }
+            shownUserZoom = userZoom;
             cameraNanos = now;
         }
 
         /**
-         * Where the camera wants to be: the middle of the current leg, turned so the leg points up and zoomed
-         * so it fits, moved if the skier would otherwise be near the edge of the window.
+         * Where the camera wants to be: turned so the leg points up, framing the skier and the next control, so
+         * it zooms in slowly as the skier gets near the control and what is skied already goes off the screen,
+         * but the control is always on it. Near the control the one after comes in too. As in the web game.
          * @return the map x and y in the middle of the window, the turn and the zoom
          */
         private double[] cameraTarget() {
@@ -713,12 +731,21 @@ public final class RaceView {
             double length = Math.max(from.distance(to), controlRadius * 4);
             double turn = compact ? userTurn
                     : Math.atan2(to.getX() - from.getX(), from.getY() - to.getY()) + userTurn;
-            double fit = Math.min(getHeight() * LEG_SHARE / length, getWidth() * 0.9 / length);
-            double zoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, fit * userZoom));
-            double x = (from.getX() + to.getX()) / 2;
-            double y = (from.getY() + to.getY()) / 2;
             double cos = Math.cos(turn);
             double sin = Math.sin(turn);
+            // The box round the skier and the control, in screen directions.
+            double framePad = controlRadius * FRAME_PAD;
+            double frameMin = controlRadius * FRAME_MIN;
+            double skierRight = skier.getX() * cos + skier.getY() * sin;
+            double skierDown = -skier.getX() * sin + skier.getY() * cos;
+            double toRight = to.getX() * cos + to.getY() * sin;
+            double toDown = -to.getX() * sin + to.getY() * cos;
+            double frameWidth = Math.max(Math.abs(skierRight - toRight) + 2 * framePad, frameMin);
+            double frameHeight = Math.max(Math.abs(skierDown - toDown) + 2 * framePad, frameMin);
+            double zoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM,
+                    Math.min(getWidth() * FRAME_WIDTH / frameWidth, getHeight() * FRAME_HEIGHT / frameHeight) * userZoom));
+            double x = (skier.getX() + to.getX()) / 2;
+            double y = (skier.getY() + to.getY()) / 2;
 
             // Close to the control, zoom out bit by bit so the next control shows too, for reading ahead.
             // The map stays turned for this leg until the control is taken.
@@ -756,6 +783,8 @@ public final class RaceView {
                 zoom += (boxZoom - zoom) * eased;
             }
 
+            x -= sin * getHeight() * FRAME_LIFT / zoom;
+            y += cos * getHeight() * FRAME_LIFT / zoom;
             // The skier's place on the screen, in map pixels from the middle (right and down).
             double dx = skier.getX() - x;
             double dy = skier.getY() - y;
