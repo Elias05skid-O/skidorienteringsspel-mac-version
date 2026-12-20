@@ -90,6 +90,8 @@ public final class RaceView {
     private RaceStatus status;
     /** The zoom chosen with the mouse wheel, on top of the zoom that fits the leg. */
     private double userZoom = 1;
+    /** How much the player has turned the map, on top of the turn that puts the leg up; 0 at each new leg. */
+    private double userTurn;
     /** Where the camera is: the map point in the middle of the window, its turn and its zoom. */
     private double cameraX;
     private double cameraY;
@@ -332,6 +334,20 @@ public final class RaceView {
     }
 
     /**
+     * Turns the map, as with a game controller's right stick. At the next control the map turns back so the
+     * new leg points up.
+     * @param radians how much more to turn, clockwise
+     */
+    public void turnMap(double radians) {
+        if (radians == 0) {
+            return;
+        }
+        userTurn += radians;
+        // At once, so the map follows the stick without lagging behind.
+        cameraTurn += radians;
+    }
+
+    /**
      * @return the component that receives the keyboard input
      */
     public JPanel getInputComponent() {
@@ -363,6 +379,9 @@ public final class RaceView {
      */
     public void update(RaceStatus newStatus) {
         int punches = newStatus.punchTimes().size();
+        if (punches != shownPunches) {
+            userTurn = 0;
+        }
         if (punches < shownPunches) {
             toast = null;
             cameraPlaced = false;
@@ -665,13 +684,13 @@ public final class RaceView {
         private double[] cameraTarget() {
             Point2D skier = status.position();
             if (finish == null) {
-                return new double[]{skier.getX(), skier.getY(), 0, FOLLOW_ZOOM * userZoom};
+                return new double[]{skier.getX(), skier.getY(), userTurn, FOLLOW_ZOOM * userZoom};
             }
             int leg = Math.min(status.punchTimes().size(), controls.size());
             Point2D from = leg == 0 ? courseStart : controls.get(leg - 1);
             Point2D to = leg < controls.size() ? controls.get(leg) : finish;
             double length = Math.max(from.distance(to), controlRadius * 4);
-            double turn = Math.atan2(to.getX() - from.getX(), from.getY() - to.getY());
+            double turn = Math.atan2(to.getX() - from.getX(), from.getY() - to.getY()) + userTurn;
             double fit = Math.min(getHeight() * LEG_SHARE / length, getWidth() * 0.9 / length);
             double zoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, fit * userZoom));
             double x = (from.getX() + to.getX()) / 2;
@@ -837,7 +856,8 @@ public final class RaceView {
                 }
                 return;
             }
-            String text = "Kraft: " + status.effort() + " %   " + (compact ? "(RB / LB)" : "(Q / E, 1–0)");
+            String text = compact ? "Gas: " + status.effort() + " %   (RT gas, LT broms)"
+                    : "Kraft: " + status.effort() + " %   (Q / E, 1–0)";
             g2.setFont(Theme.font(Font.BOLD, 14));
             g2.setColor(Theme.TITLE);
             g2.drawString(text, x, y);

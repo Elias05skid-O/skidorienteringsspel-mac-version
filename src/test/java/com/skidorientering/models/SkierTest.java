@@ -56,4 +56,23 @@ class SkierTest {
         org.junit.jupiter.api.Assertions.assertEquals(0, skier.getPosition().y(), 1e-6);
         org.junit.jupiter.api.Assertions.assertEquals(15, skier.getSpeedKmh(), 1e-9);
     }
+
+    @Test
+    void gasGivesSpeedAndTheBrakeStopsQuickerThanGliding() {
+        Skier gliding = new Skier(new MapPoint(100, 100));
+        Skier braking = new Skier(new MapPoint(100, 100));
+        for (int i = 0; i < 300; i++) {
+            gliding.drive(1, 0, 20, 0, 0.1, 1, 10_000, 10_000);
+            braking.drive(1, 0, 20, 0, 0.1, 1, 10_000, 10_000);
+        }
+        assertEquals(20, gliding.getSpeedKmh(), 0.01);
+        // Half gas: the skier glides slowly down towards 10 km/h.
+        gliding.drive(0, 0, 10, 0, 1, 1, 10_000, 10_000);
+        assertTrue(gliding.getSpeedKmh() > 15, "glides: " + gliding.getSpeedKmh());
+        // Full brake and no gas: almost stopped after one second.
+        braking.drive(0, 0, 0, 1, 1, 1, 10_000, 10_000);
+        assertTrue(braking.getSpeedKmh() < 1.5, "brakes: " + braking.getSpeedKmh());
+        // With the stick let go the heading is kept.
+        assertEquals(Math.PI / 2, gliding.getHeading(), 1e-9);
+    }
 }

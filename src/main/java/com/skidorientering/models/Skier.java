@@ -19,6 +19,10 @@ public final class Skier {
     private static final double SPEED_UP_SECONDS = 1.5;
     /** How quickly the skier stops when no key is pressed, in seconds. */
     private static final double SLOW_DOWN_SECONDS = 0.6;
+    /** With a game controller: how quickly the skier glides to a lower speed with less gas, in seconds. */
+    private static final double GLIDE_SECONDS = 2.5;
+    /** With a game controller: how quickly the skier stops with the brake fully pressed, in seconds. */
+    private static final double BRAKE_SECONDS = 0.35;
     /** A new tail point is saved at most this often, in race seconds. */
     private static final double TAIL_STEP_SECONDS = 0.2;
 
@@ -74,6 +78,37 @@ public final class Skier {
             heading = Math.atan2(dirX, -dirY);
         }
         double pixels = changeSpeed(steering ? targetKmh : 0, seconds, metersPerPixel);
+        x = Math.max(0, Math.min(mapWidth - 1, x + Math.sin(heading) * pixels));
+        y = Math.max(0, Math.min(mapHeight - 1, y - Math.cos(heading) * pixels));
+        passTime(seconds);
+    }
+
+    /**
+     * Moves the skier as with a game controller: speeds up towards the speed the gas gives, glides slowly down
+     * to it with less gas, and stops quicker the harder the brake is pressed.
+     * @param dirX the direction, x part (right is positive); 0 together with dirY keeps the heading
+     * @param dirY the direction, y part (down is positive)
+     * @param targetKmh the speed the gas gives here, in km/h
+     * @param brake how hard the brake is pressed, from 0 to 1
+     * @param seconds how much race time has passed
+     * @param metersPerPixel the map scale
+     * @param mapWidth the map width in pixels; the skier cannot leave the map
+     * @param mapHeight the map height in pixels
+     */
+    public void drive(double dirX, double dirY, double targetKmh, double brake, double seconds,
+                      double metersPerPixel, int mapWidth, int mapHeight) {
+        if (dirX != 0 || dirY != 0) {
+            heading = Math.atan2(dirX, -dirY);
+        }
+        double timeConstant = targetKmh > speedKmh ? SPEED_UP_SECONDS : GLIDE_SECONDS;
+        speedKmh += (targetKmh - speedKmh) * (1 - Math.exp(-seconds / timeConstant));
+        if (brake > 0) {
+            speedKmh *= Math.exp(-seconds * brake / BRAKE_SECONDS);
+        }
+        if (targetKmh <= 0 && speedKmh < 0.3) {
+            speedKmh = 0;
+        }
+        double pixels = speedKmh / 3.6 * seconds / metersPerPixel;
         x = Math.max(0, Math.min(mapWidth - 1, x + Math.sin(heading) * pixels));
         y = Math.max(0, Math.min(mapHeight - 1, y - Math.cos(heading) * pixels));
         passTime(seconds);

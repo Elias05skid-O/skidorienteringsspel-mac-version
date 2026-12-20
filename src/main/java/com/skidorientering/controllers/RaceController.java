@@ -14,6 +14,7 @@ import com.skidorientering.models.erg.KeyboardErg;
 import com.skidorientering.models.erg.NetworkErg;
 import com.skidorientering.models.mapanalysis.MapPoint;
 import com.skidorientering.models.mapanalysis.TrailType;
+import com.skidorientering.views.AnalogSteering;
 import com.skidorientering.views.RaceInputListener;
 import com.skidorientering.views.RaceStatus;
 import com.skidorientering.views.RaceView;
@@ -59,6 +60,8 @@ public final class RaceController implements RaceInputListener {
     private static final double START_ERG_SPEED = 0.5;
     /** The skier is at a clicked place when this close, in map pixels. */
     private static final double ARRIVED_PIXELS = 1.5;
+    /** How fast a game controller's right stick turns the map, at most, in radians per real second. */
+    private static final double MAP_TURN_SPEED = Math.toRadians(150);
 
     private final RaceSetup setup;
     private final SkiingMode mode;
@@ -101,6 +104,8 @@ public final class RaceController implements RaceInputListener {
     private MapPoint clickTarget;
     /** What was shown at the last frame. */
     private RaceStatus lastStatus;
+    /** True while the skier waits for a start together with others: no moving, no clock. */
+    private boolean waitingForStart;
 
     /**
      * Connects the race to its view and starts the game loop.
@@ -181,7 +186,10 @@ public final class RaceController implements RaceInputListener {
         MapPoint at = skier.getPosition();
         TrailType trail = setup.terrain().trailAt(at.x(), at.y());
         double grade;
-        if (erg != null) {
+        if (input instanceof AnalogSteering sticks) {
+            view.turnMap(sticks.mapTurn() * MAP_TURN_SPEED * realSeconds);
+            grade = skiWithSticks(sticks, at, trail, seconds);
+        } else if (erg != null) {
             grade = skiWithErg(at, seconds, now);
         } else if (mode == SkiingMode.TRAILS) {
             grade = skiAlongTrail(at, trail, seconds);
@@ -232,6 +240,50 @@ public final class RaceController implements RaceInputListener {
             }
         }
         return grade;
+    }
+
+    /**
+     * The free mode with a game controller: the stick gives the way on the screen, the gas the speed and the
+     * brake slows down. With the stick let go the skier keeps the heading, as on skis.
+     */
+    private double skiWithSticks(AnalogSteering sticks, MapPoint at, TrailType trail, double seconds) {
+        double stickX = sticks.stickX();
+        double stickY = sticks.stickY();
+        double dirX = 0;
+        double dirY = 0;
+        if (stickX != 0 || stickY != 0) {
+            double turn = view.getMapTurn();
+            dirX = stickX * Math.cos(turn) - stickY * Math.sin(turn);
+            dirY = stickX * Math.sin(turn) + stickY * Math.cos(turn);
+        }
+        double faceX = dirX != 0 || dirY != 0 ? dirX : Math.sin(skier.getHeading());
+        double faceY = dirX != 0 || dirY != 0 ? dirY : -Math.cos(skier.getHeading());
+        double grade = gradeAt(at, faceX, faceY);
+        if (!started && !waitingForStart && sticks.throttle() > 0) {
+            started = true;
+        }
+        if (started && !isFinished()) {
+            skier.drive(dirX, dirY, speed(trail, grade) * sticks.throttle(), sticks.brake(), seconds,
+                    setup.metersPerPixel(), setup.map().getWidth(), setup.map().getHeight());
+        }
+        return grade;
+    }
+
+    /**
+     * Puts the skier back at the start to wait for a start together with others: nothing moves and the clock
+     * stands still until {@link #go()}.
+     */
+    public void waitAtStart() {
+        startOver();
+        waitingForStart = true;
+    }
+
+    /**
+     * Starts the clock and lets the skier move, after {@link #waitAtStart()}.
+     */
+    public void go() {
+        waitingForStart = false;
+        started = true;
     }
 
     /** True if a step from {@code from} to {@code to} reaches or goes past the target. */
@@ -415,7 +467,9 @@ public final class RaceController implements RaceInputListener {
         lastStatus = new RaceStatus(new Point2D.Double(at.x(), at.y()), skier.getHeading(), tail,
                 skier.getRaceSeconds(), isFinished() ? 0 : skier.getSpeedKmh(), trail.getDisplayName(), grade,
                 tempo(), started, progress == null ? List.of() : progress.getPunchTimes(),
-                isFinished(), notice(), effort, ergText());
+                isFinished(), notice(),
+                input instanceof AnalogSteering sticks ? (int) Math.round(sticks.throttle() * 100) : effort,
+                ergText());
         view.update(lastStatus);
     }
 

@@ -47,11 +47,12 @@ public final class Gamepads {
      * @param pressed the buttons held down
      * @param leftX the left stick sideways, from -1 (left) to 1 (right)
      * @param leftY the left stick up and down, from -1 (up) to 1 (down)
+     * @param rightX the right stick sideways, from -1 (left) to 1 (right)
      * @param leftTrigger the left trigger, from 0 to 1
      * @param rightTrigger the right trigger, from 0 to 1
      */
-    public record Pad(int id, String name, Set<Button> pressed, double leftX, double leftY, double leftTrigger,
-                      double rightTrigger) {
+    public record Pad(int id, String name, Set<Button> pressed, double leftX, double leftY, double rightX,
+                      double leftTrigger, double rightTrigger) {
         /**
          * Makes an unchangeable copy of the buttons.
          */
@@ -161,6 +162,7 @@ public final class Gamepads {
                 }
                 found.add(new Pad(c.getDeviceInstanceID(), c.getName(), pressed,
                         c.getAxisState(ControllerAxis.LEFTX), c.getAxisState(ControllerAxis.LEFTY),
+                        c.getAxisState(ControllerAxis.RIGHTX),
                         c.getAxisState(ControllerAxis.TRIGGERLEFT), c.getAxisState(ControllerAxis.TRIGGERRIGHT)));
             } catch (ControllerUnpluggedException e) {
                 // Unplugged while being read: it is left out until it comes back.

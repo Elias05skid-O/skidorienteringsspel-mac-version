@@ -1,6 +1,5 @@
 package com.skidorientering.views;
 
-import com.skidorientering.models.SkiingMode;
 import com.skidorientering.models.gamepad.Gamepads;
 import com.skidorientering.models.gamepad.Gamepads.Button;
 import com.skidorientering.models.gamepad.Gamepads.Pad;
@@ -8,13 +7,11 @@ import com.skidorientering.models.gamepad.Gamepads.Pad;
 import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
-import javax.swing.ButtonGroup;
 import javax.swing.JButton;
 import javax.swing.JComponent;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
-import javax.swing.JToggleButton;
 import javax.swing.KeyStroke;
 import javax.swing.SwingUtilities;
 import javax.swing.Timer;
@@ -31,7 +28,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 
 /**
  * The screen before a race with several players: the players connect their game controllers (Xbox
@@ -42,6 +39,9 @@ public final class ControllerLobbyView {
     public static final List<Color> PLAYER_COLORS = List.of(new Color(30, 110, 200), new Color(215, 45, 55),
             new Color(25, 150, 75), new Color(230, 135, 20));
     private static final int POLL_MILLIS = 30;
+    /** What the controller does in the race, as short lines. */
+    public static final List<String> CONTROLLER_HELP = List.of("Vänster spak: åkriktning",
+            "Höger spak: vrid kartan", "RT: gas  ·  LT: broms", "☰: ny start för alla");
 
     /**
      * A player who has joined.
@@ -60,7 +60,7 @@ public final class ControllerLobbyView {
     }
 
     private final JFrame frame;
-    private final BiConsumer<List<Player>, SkiingMode> onStart;
+    private final Consumer<List<Player>> onStart;
     private final Runnable onBack;
     private final Timer timer;
     /** The joined controllers' ids, in the order they joined. */
@@ -71,17 +71,16 @@ public final class ControllerLobbyView {
     private final List<SlotPanel> slots = new ArrayList<>();
     private final JLabel connectedText = new JLabel();
     private final JButton start = OptionButton.action("Starta", true);
-    private SkiingMode mode = SkiingMode.TRAILS;
     private boolean closed;
 
     /**
      * Creates the screen.
      * @param courseName the course that will be skied, shown at the top
      * @param earlier the controllers that joined last time, by id: they are joined again if still connected
-     * @param onStart called with the players and the way of skiing when the race starts
+     * @param onStart called with the players when the race starts
      * @param onBack called when the players go back to the course list
      */
-    public ControllerLobbyView(String courseName, List<Integer> earlier, BiConsumer<List<Player>, SkiingMode> onStart,
+    public ControllerLobbyView(String courseName, List<Integer> earlier, Consumer<List<Player>> onStart,
                                Runnable onBack) {
         if (!SwingUtilities.isEventDispatchThread()) {
             throw new IllegalStateException("ControllerLobbyView must be created on the event dispatch thread");
@@ -147,8 +146,13 @@ public final class ControllerLobbyView {
                 + "Xbox-knappen.</div></html>");
         pairing.setFont(Theme.font(Font.PLAIN, 14));
         pairing.setForeground(Theme.MUTED);
+        pairing.setHorizontalAlignment(JLabel.CENTER);
 
-        JPanel modes = createModeChoice();
+        JLabel controls = new JLabel("<html><div style='width:900px;text-align:center'><b>Fri åkning, alla med samma fart."
+                + "</b> Alla startar samtidigt.<br>" + String.join("  ·  ", CONTROLLER_HELP) + "</div></html>");
+        controls.setFont(Theme.font(Font.PLAIN, 17));
+        controls.setForeground(Theme.TITLE);
+        controls.setHorizontalAlignment(JLabel.CENTER);
 
         JPanel buttons = new JPanel(new GridLayout(1, 2, 16, 0));
         buttons.setOpaque(false);
@@ -162,7 +166,7 @@ public final class ControllerLobbyView {
         panel.registerKeyboardAction(e -> goBack(), KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0),
                 JComponent.WHEN_IN_FOCUSED_WINDOW);
 
-        for (JComponent c : new JComponent[] {title, course, how, grid, connectedText, pairing, modes, buttons}) {
+        for (JComponent c : new JComponent[] {title, course, how, grid, connectedText, pairing, controls, buttons}) {
             c.setAlignmentX(Component.CENTER_ALIGNMENT);
         }
         panel.add(Box.createVerticalGlue());
@@ -178,28 +182,11 @@ public final class ControllerLobbyView {
         panel.add(Box.createVerticalStrut(6));
         panel.add(pairing);
         panel.add(Box.createVerticalStrut(28));
-        panel.add(modes);
+        panel.add(controls);
         panel.add(Box.createVerticalStrut(24));
         panel.add(buttons);
         panel.add(Box.createVerticalGlue());
         return panel;
-    }
-
-    /** The way of skiing, for all players. */
-    private JPanel createModeChoice() {
-        JPanel row = new JPanel(new GridLayout(1, SkiingMode.values().length, 12, 0));
-        row.setOpaque(false);
-        ButtonGroup group = new ButtonGroup();
-        for (SkiingMode m : new SkiingMode[] {SkiingMode.TRAILS, SkiingMode.FREE}) {
-            JToggleButton option = OptionButton.option(m.getShortName() + " – " + m.getDescription());
-            option.setSelected(m == mode);
-            option.addActionListener(e -> mode = m);
-            group.add(option);
-            row.add(option);
-        }
-        row.setPreferredSize(new Dimension(700, 48));
-        row.setMaximumSize(new Dimension(700, 48));
-        return row;
     }
 
     /** Reads the controllers: A joins, B leaves, the menu button starts. */
@@ -261,7 +248,7 @@ public final class ControllerLobbyView {
             players.add(new Player(i + 1, id, names.getOrDefault(id, "Kontroll"), PLAYER_COLORS.get(i)));
         }
         close();
-        onStart.accept(players, mode);
+        onStart.accept(players);
         frame.dispose();
     }
 

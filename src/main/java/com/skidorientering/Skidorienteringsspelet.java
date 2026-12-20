@@ -244,7 +244,7 @@ public final class Skidorienteringsspelet {
      */
     private static void showControllerLobby(CourseInfo course) {
         new ControllerLobbyView(course.displayName(), lastPads,
-                (players, mode) -> startMultiplayer(course, players, mode),
+                players -> startMultiplayer(course, players),
                 Skidorienteringsspelet::showCourseSelection).show();
     }
 
@@ -252,10 +252,8 @@ public final class Skidorienteringsspelet {
      * Starts a race with several players with game controllers, in a split screen.
      * @param course the course the players picked
      * @param players the players who joined
-     * @param mode how all players steer
      */
-    private static void startMultiplayer(CourseInfo course, List<ControllerLobbyView.Player> players,
-                                         SkiingMode mode) {
+    private static void startMultiplayer(CourseInfo course, List<ControllerLobbyView.Player> players) {
         lastPads = players.stream().map(ControllerLobbyView.Player::padId).toList();
         loadThen(course, () -> showControllerLobby(course), setup -> {
             List<RaceView> views = new ArrayList<>();
@@ -265,7 +263,7 @@ public final class Skidorienteringsspelet {
                 prepareView(view, course, setup);
                 views.add(view);
             }
-            new MultiplayerRace(course.displayName(), course.roundAndDateDisplayName(), setup, mode, players, views,
+            new MultiplayerRace(course.displayName(), course.roundAndDateDisplayName(), setup, players, views,
                     () -> showControllerLobby(course)).show();
         });
     }

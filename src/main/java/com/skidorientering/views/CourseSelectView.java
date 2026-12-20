@@ -295,7 +295,7 @@ public class CourseSelectView {
         }
         if (onMultiplayer != null) {
             JButton button = OptionButton.action("<html><center><b>Flera spelare</b><br><span style='font-size:85%;"
-                    + "font-weight:normal'>1–4 Xbox-kontroller</span></center></html>", false);
+                    + "font-weight:normal'>fri åkning, 1–4 Xbox-kontroller</span></center></html>", false);
             button.setToolTipText("Flera spelare med Xbox-kontroller, skärmen delas");
             button.setPreferredSize(new Dimension(0, 62));
             button.addActionListener(e -> {
