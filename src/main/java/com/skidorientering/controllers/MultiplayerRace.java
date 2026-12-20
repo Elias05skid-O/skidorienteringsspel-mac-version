@@ -2,6 +2,7 @@ package com.skidorientering.controllers;
 
 import com.skidorientering.models.RaceSetup;
 import com.skidorientering.models.SkiingMode;
+import com.skidorientering.models.gamepad.Gamepads.Button;
 import com.skidorientering.views.ControllerLobbyView;
 import com.skidorientering.views.ControllerLobbyView.Player;
 import com.skidorientering.views.MultiplayerView;
@@ -31,6 +32,24 @@ public final class MultiplayerRace {
     /** How long "Kör!" is shown after the start, in seconds. */
     private static final double GO_SHOWN_SECONDS = 1.2;
 
+    /** The options in the menu, in order. */
+    static final List<String> MENU = List.of("Fortsätt", "Starta om", "Välj ny bana", "Avsluta spelet");
+    private static final int CONTINUE = 0;
+    private static final int RESTART = 1;
+    private static final int NEW_COURSE = 2;
+    private static final int QUIT = 3;
+    private static final String MENU_HINT = "Upp/ned och A väljer  ·  B eller ☰ stänger";
+
+    /** Where the race is. */
+    private enum Phase {
+        /** Everyone at the start, waiting for someone to press a button. */
+        WAITING,
+        /** Counting down to the start. */
+        COUNTDOWN,
+        /** Skiing. */
+        RACING
+    }
+
     private final List<Player> players;
     private final List<RaceView> views;
     private final List<GamepadPlayer> pads = new ArrayList<>();
@@ -38,14 +57,16 @@ public final class MultiplayerRace {
     private final MultiplayerView window;
     private final Timer timer;
     private final int controlCount;
-    private final Runnable onEnd;
+    private final Runnable onNewCourse;
     private final List<Boolean> shownConnected = new ArrayList<>();
     private final String skiingHelp = String.join("  ·  ", ControllerLobbyView.CONTROLLER_HELP);
     private String shownBoard = "";
     /** When the start goes, in {@link System#nanoTime()}. */
     private long startNanos;
-    private boolean racing;
+    private Phase phase = Phase.WAITING;
     private int shownCountdown = -1;
+    private boolean menuOpen;
+    private int menuIndex;
     private boolean ended;
 
     /**
@@ -55,16 +76,16 @@ public final class MultiplayerRace {
      * @param setup the course, map and speeds
      * @param players the players, in order
      * @param views one view per player, made with {@link RaceView#forPlayer}, in the same order
-     * @param onEnd called when the players stop the race
+     * @param onNewCourse called when the players choose another course in the menu
      */
     public MultiplayerRace(String title, String subtitle, RaceSetup setup, List<Player> players,
-                           List<RaceView> views, Runnable onEnd) {
+                           List<RaceView> views, Runnable onNewCourse) {
         if (players.size() != views.size() || players.isEmpty()) {
             throw new IllegalArgumentException("One view per player is needed");
         }
         this.players = List.copyOf(players);
         this.views = List.copyOf(views);
-        this.onEnd = onEnd;
+        this.onNewCourse = onNewCourse;
         controlCount = setup.layout() == null ? 0 : setup.layout().controls().size();
         List<JComponent> parts = new ArrayList<>();
         for (int i = 0; i < players.size(); i++) {
@@ -72,17 +93,46 @@ public final class MultiplayerRace {
             RaceView view = views.get(i);
             GamepadPlayer pad = new GamepadPlayer(player.padId());
             RaceController race = new RaceController(setup, SkiingMode.FREE, view, pad);
-            view.setResultHint("Vänta på de andra  ·  ☰ = ny start för alla");
+            view.setResultHint("Vänta på de andra  ·  ☰ = meny");
             view.setPlayerDetail(player.padName());
             pads.add(pad);
             races.add(race);
             shownConnected.add(true);
             parts.add(view.getComponent());
         }
-        window = new MultiplayerView(title, subtitle, parts,
-                String.join("<br>", ControllerLobbyView.CONTROLLER_HELP), this::end);
+        window = new MultiplayerView(title, subtitle, parts, String.join("<br>", ControllerLobbyView.CONTROLLER_HELP),
+                new MultiplayerView.Input() {
+                    @Override
+                    public void menuRequested() {
+                        if (menuOpen) {
+                            closeMenu();
+                        } else {
+                            openMenu();
+                        }
+                    }
+
+                    @Override
+                    public void menuMoved(int step) {
+                        moveInMenu(step);
+                    }
+
+                    @Override
+                    public void menuChosen(int index) {
+                        if (menuOpen) {
+                            choose(index < 0 ? menuIndex : index);
+                        }
+                    }
+
+                    @Override
+                    public void startRequested() {
+                        if (!menuOpen && phase == Phase.WAITING) {
+                            startCountdown();
+                        }
+                    }
+                });
         timer = new Timer(FRAME_MILLIS, e -> frame());
-        newStart();
+        races.forEach(RaceController::waitAtStart);
+        startCountdown();
     }
 
     /**
@@ -90,16 +140,25 @@ public final class MultiplayerRace {
      */
     public void show() {
         window.show();
-        newStart();
+        startCountdown();
         timer.start();
     }
 
-    /** Everyone back to the start, and a new countdown. */
-    private void newStart() {
+    /** Everyone back to the start, to wait there until someone presses a button. */
+    private void waitForButton() {
         races.forEach(RaceController::waitAtStart);
         pads.forEach(p -> p.setGated(true));
+        phase = Phase.WAITING;
+        shownBoard = "";
+        window.setStandings("<span style='font-size:150%'>Tryck på valfri knapp för att starta</span>");
+        views.forEach(v -> v.setHelp("Tryck på valfri knapp för att starta", skiingHelp));
+    }
+
+    /** A countdown to the start, with everyone at the start. */
+    private void startCountdown() {
+        pads.forEach(p -> p.setGated(true));
         startNanos = System.nanoTime() + COUNTDOWN_SECONDS * 1_000_000_000L;
-        racing = false;
+        phase = Phase.COUNTDOWN;
         shownCountdown = -1;
         shownBoard = "";
         countdown();
@@ -109,27 +168,113 @@ public final class MultiplayerRace {
         if (ended) {
             return;
         }
-        boolean restart = false;
+        boolean menu = false;
+        boolean anyPressed = false;
         for (int i = 0; i < pads.size(); i++) {
             GamepadPlayer pad = pads.get(i);
             pad.poll();
-            restart |= pad.menuPressed();
             if (pad.isConnected() != shownConnected.get(i)) {
                 shownConnected.set(i, pad.isConnected());
                 views.get(i).setPlayerDetail(pad.isConnected() ? players.get(i).padName()
                         : "KONTROLLEN ÄR INTE ANSLUTEN – slå på den igen");
             }
+            menu |= pad.menuPressed();
+            anyPressed |= pad.anyPressed();
         }
-        if (restart) {
-            newStart();
+        if (menuOpen) {
+            menuFromPads(menu);
             return;
         }
-        if (!racing) {
-            countdown();
+        if (menu) {
+            openMenu();
+            return;
+        }
+        switch (phase) {
+            case WAITING -> {
+                if (anyPressed) {
+                    startCountdown();
+                }
+            }
+            case COUNTDOWN -> countdown();
+            case RACING -> {
+                if (System.nanoTime() - startNanos > GO_SHOWN_SECONDS * 1e9) {
+                    updateLeaderboard();
+                }
+            }
+            default -> throw new IllegalStateException("Unknown phase: " + phase);
         }
         showOthers();
-        if (racing && System.nanoTime() - startNanos > GO_SHOWN_SECONDS * 1e9) {
-            updateLeaderboard();
+    }
+
+    /** Up, down and A on any controller move in the menu and choose; B or ☰ closes it. */
+    private void menuFromPads(boolean menuPressed) {
+        if (menuPressed) {
+            closeMenu();
+            return;
+        }
+        for (GamepadPlayer pad : pads) {
+            if (pad.pressed(Button.B)) {
+                closeMenu();
+                return;
+            }
+            if (pad.pressed(Button.A)) {
+                choose(menuIndex);
+                return;
+            }
+            moveInMenu(pad.menuStep());
+        }
+    }
+
+    /** Pauses the race and shows the menu. */
+    private void openMenu() {
+        if (menuOpen || ended) {
+            return;
+        }
+        menuOpen = true;
+        menuIndex = CONTINUE;
+        races.forEach(r -> r.setPaused(true));
+        pads.forEach(p -> p.setGated(true));
+        window.showMenu("Meny", MENU, menuIndex, MENU_HINT);
+    }
+
+    private void moveInMenu(int step) {
+        if (!menuOpen || step == 0) {
+            return;
+        }
+        menuIndex = Math.floorMod(menuIndex + step, MENU.size());
+        window.showMenu("Meny", MENU, menuIndex, MENU_HINT);
+    }
+
+    /** Closes the menu and goes on where the race was; a countdown starts over. */
+    private void closeMenu() {
+        if (!menuOpen) {
+            return;
+        }
+        menuOpen = false;
+        window.hideMenu();
+        races.forEach(r -> r.setPaused(false));
+        switch (phase) {
+            case RACING -> pads.forEach(p -> p.setGated(false));
+            case COUNTDOWN -> startCountdown();
+            case WAITING -> {
+                // Still waiting for a button.
+            }
+            default -> throw new IllegalStateException("Unknown phase: " + phase);
+        }
+    }
+
+    private void choose(int option) {
+        switch (option) {
+            case CONTINUE -> closeMenu();
+            case RESTART -> {
+                closeMenu();
+                waitForButton();
+            }
+            case NEW_COURSE -> end(onNewCourse);
+            case QUIT -> System.exit(0);
+            default -> {
+                // Clicked outside the options.
+            }
         }
     }
 
@@ -137,7 +282,7 @@ public final class MultiplayerRace {
     private void countdown() {
         long left = startNanos - System.nanoTime();
         if (left <= 0) {
-            racing = true;
+            phase = Phase.RACING;
             races.forEach(RaceController::go);
             pads.forEach(p -> p.setGated(false));
             window.setStandings("<span style='font-size:150%'><b>KÖR!</b></span>");
@@ -239,15 +384,15 @@ public final class MultiplayerRace {
                 : String.format("%d:%02d", whole / 60, whole % 60);
     }
 
-    /** Stops every player's race, closes the window and goes back. */
-    private void end() {
+    /** Stops every player's race, closes the window and goes on to the next screen. */
+    private void end(Runnable next) {
         if (ended) {
             return;
         }
         ended = true;
         timer.stop();
         races.forEach(RaceController::stop);
-        onEnd.run();
+        next.run();
         window.close();
     }
 }

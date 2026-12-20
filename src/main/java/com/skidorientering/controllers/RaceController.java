@@ -112,6 +112,8 @@ public final class RaceController implements RaceInputListener {
     private RaceStatus lastStatus;
     /** True while the skier waits for a start together with others: no moving, no clock. */
     private boolean waitingForStart;
+    /** True while the race is paused, as when the menu is open: nothing moves and the clock stands still. */
+    private boolean paused;
     /** How far the boost has charged, from 0 to 1. */
     private double boostCharge;
     /** How long the boost still lasts, in real seconds; 0 when it is off. */
@@ -189,6 +191,10 @@ public final class RaceController implements RaceInputListener {
 
     private void tick() {
         long now = System.nanoTime();
+        if (paused) {
+            lastFrame = now;
+            return;
+        }
         double realSeconds = Math.min(MAX_FRAME_SECONDS, (now - lastFrame) / 1e9);
         lastFrame = now;
         // With the SkiErg the game runs in real time, so the skier moves exactly as far as the pulling says.
@@ -299,6 +305,14 @@ public final class RaceController implements RaceInputListener {
     public void waitAtStart() {
         startOver();
         waitingForStart = true;
+    }
+
+    /**
+     * Pauses the race or goes on with it: while paused nothing moves and the clock stands still.
+     * @param pause true to pause
+     */
+    public void setPaused(boolean pause) {
+        paused = pause;
     }
 
     /**

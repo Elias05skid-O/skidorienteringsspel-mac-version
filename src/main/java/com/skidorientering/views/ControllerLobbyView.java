@@ -47,7 +47,7 @@ public final class ControllerLobbyView {
     private static final String BLUETOOTH_SETTINGS = "x-apple.systempreferences:com.apple.BluetoothSettings";
     /** What the controller does in the race, as short lines. */
     public static final List<String> CONTROLLER_HELP = List.of("Vänster spak: åkriktning",
-            "Höger spak: vrid kartan", "RT: gas  ·  LT: broms", "A: boost (laddas upp)", "☰: ny start för alla");
+            "Höger spak: vrid kartan", "RT: gas  ·  LT: broms", "A: boost (laddas upp)", "☰: meny");
 
     /**
      * A player who has joined.

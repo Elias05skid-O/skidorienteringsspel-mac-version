@@ -13,7 +13,7 @@ import com.skidorientering.views.AnalogSteering;
  *   <li>Right stick sideways: turns the map.</li>
  *   <li>RT: gas, more the harder it is pressed; LT: brake, the same way.</li>
  *   <li>A: boost, once it has charged.</li>
- *   <li>The menu button (☰): a new start for everyone.</li>
+ *   <li>The menu button (☰): the menu, where up, down and A choose and B closes.</li>
  * </ul>
  */
 public final class GamepadPlayer implements AnalogSteering {
@@ -21,6 +21,8 @@ public final class GamepadPlayer implements AnalogSteering {
     static final double STICK_DEAD_ZONE = 0.25;
     /** A trigger pressed less than this counts as let go. */
     static final double TRIGGER_DEAD_ZONE = 0.05;
+    /** In the menu, a stick or trigger counts as pushed this far, from 0 to 1. */
+    static final double MENU_PUSH = 0.5;
 
     private final int padId;
     private Pad pad;
@@ -46,6 +48,46 @@ public final class GamepadPlayer implements AnalogSteering {
         if (pad != null && last != null && !gated && pad.isPressed(Button.A) && !last.isPressed(Button.A)) {
             boostPress = true;
         }
+    }
+
+    /**
+     * @param button a button
+     * @return true if it was pressed since the last {@link #poll()}
+     */
+    public boolean pressed(Button button) {
+        return pad != null && last != null && pad.isPressed(button) && !last.isPressed(button);
+    }
+
+    /**
+     * @return true if any button or trigger was pressed since the last {@link #poll()}
+     */
+    public boolean anyPressed() {
+        if (pad == null || last == null) {
+            return false;
+        }
+        boolean button = pad.pressed().stream().anyMatch(b -> !last.isPressed(b));
+        boolean trigger = pad.leftTrigger() >= MENU_PUSH && last.leftTrigger() < MENU_PUSH
+                || pad.rightTrigger() >= MENU_PUSH && last.rightTrigger() < MENU_PUSH;
+        return button || trigger;
+    }
+
+    /**
+     * @return -1 if the stick or D-pad was pushed up since the last {@link #poll()}, 1 if down, else 0
+     */
+    public int menuStep() {
+        if (pad == null || last == null) {
+            return 0;
+        }
+        int now = vertical(pad);
+        return now != vertical(last) ? now : 0;
+    }
+
+    /** Up (-1), down (1) or neither (0) on the D-pad or the left stick. */
+    private static int vertical(Pad p) {
+        if (p.isPressed(Button.DPAD_UP) != p.isPressed(Button.DPAD_DOWN)) {
+            return p.isPressed(Button.DPAD_UP) ? -1 : 1;
+        }
+        return p.leftY() <= -MENU_PUSH ? -1 : p.leftY() >= MENU_PUSH ? 1 : 0;
     }
 
     @Override

@@ -264,7 +264,7 @@ public final class Skidorienteringsspelet {
                 views.add(view);
             }
             new MultiplayerRace(course.displayName(), course.roundAndDateDisplayName(), setup, players, views,
-                    () -> showControllerLobby(course)).show();
+                    Skidorienteringsspelet::showCourseSelection).show();
         });
     }
 
