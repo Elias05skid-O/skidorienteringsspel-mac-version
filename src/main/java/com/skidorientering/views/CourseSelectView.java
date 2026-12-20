@@ -99,16 +99,16 @@ public class CourseSelectView {
     }
 
     /**
-     * Creates the course selection screen with a third start button, for several players with game
-     * controllers.
+     * Creates the course selection screen for several players with game controllers: the same choice of
+     * course, and one button that goes on to connecting the controllers.
      * @param catalog the courses to choose from
-     * @param onStart called with the chosen course and way of skiing when the player presses start
-     * @param onMultiplayer called with the chosen course when the players choose to ski with controllers
-     * @param onBack called when the player wants to go back to the welcome screen
+     * @param onChosen called with the chosen course when the players go on
+     * @param onBack called when the players want to go back
+     * @return the screen
      */
-    public CourseSelectView(CourseCatalog catalog, BiConsumer<CourseInfo, SkiingMode> onStart,
-                            Consumer<CourseInfo> onMultiplayer, Runnable onBack) {
-        this(catalog, onStart, null, onMultiplayer, onBack);
+    public static CourseSelectView forControllers(CourseCatalog catalog, Consumer<CourseInfo> onChosen,
+                                                  Runnable onBack) {
+        return new CourseSelectView(catalog, null, null, onChosen, onBack);
     }
 
     /**
@@ -276,7 +276,7 @@ public class CourseSelectView {
     private JPanel createModeButtons() {
         JPanel buttons = new JPanel(new GridLayout(1, 0, 12, 0));
         buttons.setOpaque(false);
-        for (SkiingMode mode : SkiingMode.values()) {
+        for (SkiingMode mode : onStart == null ? new SkiingMode[0] : SkiingMode.values()) {
             // The name in bold and what it means in smaller letters below, so the text fits.
             String label = "<html><center><b>" + mode.getShortName() + "</b><br><span style='font-size:85%;"
                     + "font-weight:normal'>" + mode.getDescription() + "</span></center></html>";
@@ -294,8 +294,8 @@ public class CourseSelectView {
             buttons.add(button);
         }
         if (onMultiplayer != null) {
-            JButton button = OptionButton.action("<html><center><b>Flera spelare</b><br><span style='font-size:85%;"
-                    + "font-weight:normal'>fri åkning, 1–4 Xbox-kontroller</span></center></html>", false);
+            JButton button = OptionButton.action("<html><center><b>Anslut kontroller →</b><br><span style='font-size:85%;"
+                    + "font-weight:normal'>fri åkning, 1–4 Xbox-kontroller</span></center></html>", true);
             button.setToolTipText("Flera spelare med Xbox-kontroller, skärmen delas");
             button.setPreferredSize(new Dimension(0, 62));
             button.addActionListener(e -> {

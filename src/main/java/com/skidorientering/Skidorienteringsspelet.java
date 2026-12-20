@@ -14,6 +14,7 @@ import com.skidorientering.models.erg.ErgSettings;
 import com.skidorientering.models.gamepad.Gamepads;
 import com.skidorientering.models.mapanalysis.CourseLayout;
 import com.skidorientering.models.mapanalysis.MapPoint;
+import com.skidorientering.views.ChoiceView;
 import com.skidorientering.views.ControllerLobbyView;
 import com.skidorientering.views.CourseSelectView;
 import com.skidorientering.views.LoadingView;
@@ -203,18 +204,49 @@ public final class Skidorienteringsspelet {
      */
     private static void onModeSelected(GameMode mode) {
         switch (mode) {
-            case KEYBOARD -> showCourseSelection();
+            case KEYBOARD -> showPlayChoice();
             case SKIERG -> showErgCourseSelection();
             default -> throw new IllegalArgumentException("Unknown game mode: " + mode);
         }
     }
 
     /**
-     * Shows the screen where the player chooses which course to ski.
+     * Asks whether to play alone or against others.
+     */
+    private static void showPlayChoice() {
+        new ChoiceView("Spela som spel", "Vill du spela själv eller mot andra?", List.of(
+                new ChoiceView.Choice("Spela själv", "fri åkning eller följ spåren, med tangentbord och mus",
+                        Skidorienteringsspelet::showCourseSelection),
+                new ChoiceView.Choice("Spela mot andra", "flerspelarläge",
+                        Skidorienteringsspelet::showMultiplayerChoice)),
+                Skidorienteringsspelet::showStartScreen).show();
+    }
+
+    /**
+     * The multiplayer modes.
+     */
+    private static void showMultiplayerChoice() {
+        new ChoiceView("Flerspelarläge", "Hur vill ni spela?", List.of(
+                new ChoiceView.Choice("Spela flera med kontroller", "1–4 Xbox-kontroller, skärmen delas",
+                        Skidorienteringsspelet::showControllerCourseSelection),
+                new ChoiceView.Choice("Spela flera på håll", "kommer snart", null)),
+                Skidorienteringsspelet::showPlayChoice).show();
+    }
+
+    /**
+     * Shows the screen where the player chooses which course to ski alone.
      */
     private static void showCourseSelection() {
         withCourses(catalog -> new CourseSelectView(catalog, Skidorienteringsspelet::startCourse,
-                Skidorienteringsspelet::showControllerLobby, Skidorienteringsspelet::showStartScreen).show());
+                Skidorienteringsspelet::showPlayChoice).show());
+    }
+
+    /**
+     * Shows the screen where the players choose which course to ski with game controllers.
+     */
+    private static void showControllerCourseSelection() {
+        withCourses(catalog -> CourseSelectView.forControllers(catalog, Skidorienteringsspelet::showControllerLobby,
+                Skidorienteringsspelet::showMultiplayerChoice).show());
     }
 
     /**
@@ -245,7 +277,7 @@ public final class Skidorienteringsspelet {
     private static void showControllerLobby(CourseInfo course) {
         new ControllerLobbyView(course.displayName(), lastPads,
                 players -> startMultiplayer(course, players),
-                Skidorienteringsspelet::showCourseSelection).show();
+                Skidorienteringsspelet::showControllerCourseSelection).show();
     }
 
     /**
@@ -264,7 +296,7 @@ public final class Skidorienteringsspelet {
                 views.add(view);
             }
             new MultiplayerRace(course.displayName(), course.roundAndDateDisplayName(), setup, players, views,
-                    Skidorienteringsspelet::showCourseSelection).show();
+                    Skidorienteringsspelet::showControllerCourseSelection).show();
         });
     }
 
