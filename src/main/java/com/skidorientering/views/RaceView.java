@@ -90,7 +90,11 @@ public final class RaceView {
     private RaceStatus status;
     /** The zoom chosen with the mouse wheel, on top of the zoom that fits the leg. */
     private double userZoom = 1;
-    /** How much the player has turned the map, on top of the turn that puts the leg up; 0 at each new leg. */
+    /**
+     * How much the player has turned the map. On a shared screen this is the whole turn (north up at the
+     * start, only the player turns it); else it comes on top of the turn that puts the leg up, and is 0 at
+     * each new leg.
+     */
     private double userTurn;
     /** Where the camera is: the map point in the middle of the window, its turn and its zoom. */
     private double cameraX;
@@ -334,8 +338,8 @@ public final class RaceView {
     }
 
     /**
-     * Turns the map, as with a game controller's right stick. At the next control the map turns back so the
-     * new leg points up.
+     * Turns the map, as with a game controller's right stick. On a shared screen the map only turns this way;
+     * otherwise it turns back at the next control so the new leg points up.
      * @param radians how much more to turn, clockwise
      */
     public void turnMap(double radians) {
@@ -379,7 +383,8 @@ public final class RaceView {
      */
     public void update(RaceStatus newStatus) {
         int punches = newStatus.punchTimes().size();
-        if (punches != shownPunches) {
+        // On a shared screen the turn stays until a new start, when the map is north up again.
+        if (compact ? punches < shownPunches : punches != shownPunches) {
             userTurn = 0;
         }
         if (punches < shownPunches) {
@@ -690,7 +695,8 @@ public final class RaceView {
             Point2D from = leg == 0 ? courseStart : controls.get(leg - 1);
             Point2D to = leg < controls.size() ? controls.get(leg) : finish;
             double length = Math.max(from.distance(to), controlRadius * 4);
-            double turn = Math.atan2(to.getX() - from.getX(), from.getY() - to.getY()) + userTurn;
+            double turn = compact ? userTurn
+                    : Math.atan2(to.getX() - from.getX(), from.getY() - to.getY()) + userTurn;
             double fit = Math.min(getHeight() * LEG_SHARE / length, getWidth() * 0.9 / length);
             double zoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, fit * userZoom));
             double x = (from.getX() + to.getX()) / 2;
