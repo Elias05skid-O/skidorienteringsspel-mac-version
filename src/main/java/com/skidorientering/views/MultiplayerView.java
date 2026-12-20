@@ -101,12 +101,14 @@ public final class MultiplayerView {
         header.add(back, BorderLayout.EAST);
 
         int count = parts.size();
-        int columns = count == 1 ? 1 : 2;
+        // One part per player: side by side for two, then two rows of two, three or four.
+        int columns = count == 1 ? 1 : count <= 4 ? 2 : count <= 6 ? 3 : 4;
         int rows = count <= 2 ? 1 : 2;
         JPanel grid = new JPanel(new GridLayout(rows, columns, 4, 4));
         grid.setBackground(Theme.TITLE);
         parts.forEach(grid::add);
-        if (count == 3) {
+        // A place left over shows how the controller works.
+        if (rows * columns > count) {
             grid.add(createHelpPart(buttonHelp));
         }
 

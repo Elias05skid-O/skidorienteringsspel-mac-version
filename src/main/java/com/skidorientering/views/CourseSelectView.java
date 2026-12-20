@@ -192,8 +192,12 @@ public class CourseSelectView {
         // The game fills the screen and has no close button, so it can be closed here too.
         JButton quit = OptionButton.action("Avsluta", false);
         quit.addActionListener(e -> System.exit(0));
-        JPanel buttons = new JPanel(new GridLayout(1, 2, 10, 0));
+        JButton random = OptionButton.action("Slumpa bana", false);
+        random.setToolTipText("Väljer en bana på måfå bland alla");
+        random.addActionListener(e -> selectRandomCourse());
+        JPanel buttons = new JPanel(new GridLayout(1, 3, 10, 0));
         buttons.setOpaque(false);
+        buttons.add(random);
         buttons.add(back);
         buttons.add(quit);
         JPanel backWrapper = new JPanel(new BorderLayout());
@@ -295,7 +299,7 @@ public class CourseSelectView {
         }
         if (onMultiplayer != null) {
             JButton button = OptionButton.action("<html><center><b>Anslut kontroller →</b><br><span style='font-size:85%;"
-                    + "font-weight:normal'>fri åkning, 1–4 Xbox-kontroller</span></center></html>", true);
+                    + "font-weight:normal'>fri åkning, 1–8 Xbox-kontroller</span></center></html>", true);
             button.setToolTipText("Flera spelare med Xbox-kontroller, skärmen delas");
             button.setPreferredSize(new Dimension(0, 62));
             button.addActionListener(e -> {
@@ -527,6 +531,34 @@ public class CourseSelectView {
     }
 
     // ---------------------------------------------------------------- selection
+
+    /** Slumpa bana: any course of all, chosen as if clicked through the lists. */
+    private void selectRandomCourse() {
+        record Choice(CompetitionCategory category, int year, CompetitionEvent event, String className,
+                      CourseInfo course) {
+        }
+        List<Choice> all = new ArrayList<>();
+        for (CompetitionCategory category : CompetitionCategory.values()) {
+            for (int year : catalog.years(category)) {
+                for (CompetitionEvent event : catalog.events(category, year)) {
+                    for (String className : catalog.classes(event)) {
+                        for (CourseInfo course : catalog.courses(event, className)) {
+                            all.add(new Choice(category, year, event, className, course));
+                        }
+                    }
+                }
+            }
+        }
+        if (all.isEmpty()) {
+            return;
+        }
+        Choice pick = all.get(java.util.concurrent.ThreadLocalRandom.current().nextInt(all.size()));
+        selectedYear = pick.year();
+        selectedEvent = pick.event();
+        selectedClass = pick.className();
+        selectedCourse = pick.course();
+        selectCategory(pick.category());
+    }
 
     private void selectCategory(CompetitionCategory category) {
         selectedCategory = category;

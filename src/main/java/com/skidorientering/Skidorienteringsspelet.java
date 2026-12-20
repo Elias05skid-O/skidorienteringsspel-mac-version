@@ -227,7 +227,7 @@ public final class Skidorienteringsspelet {
      */
     private static void showMultiplayerChoice() {
         new ChoiceView("Flerspelarläge", "Hur vill ni spela?", List.of(
-                new ChoiceView.Choice("Spela flera med kontroller", "1–4 Xbox-kontroller, skärmen delas",
+                new ChoiceView.Choice("Spela flera med kontroller", "1–8 Xbox-kontroller, skärmen delas",
                         Skidorienteringsspelet::showControllerCourseSelection),
                 new ChoiceView.Choice("Spela flera på håll", "kommer snart", null)),
                 Skidorienteringsspelet::showPlayChoice).show();

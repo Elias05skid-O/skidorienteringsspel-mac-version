@@ -22,7 +22,7 @@ import java.util.Set;
  */
 public final class Gamepads {
     /** At most this many controllers are read. */
-    public static final int MAX_PADS = 4;
+    public static final int MAX_PADS = 8;
     /** How often the controllers are read, in milliseconds. */
     private static final int READ_MILLIS = 10;
     /** Extra controller mappings on the classpath; SDL's own already cover Xbox controllers. */

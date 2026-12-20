@@ -41,7 +41,8 @@ import java.util.function.Consumer;
 public final class ControllerLobbyView {
     /** The players' colours, in order: blue, red, green, orange. */
     public static final List<Color> PLAYER_COLORS = List.of(new Color(30, 110, 200), new Color(215, 45, 55),
-            new Color(25, 150, 75), new Color(230, 135, 20));
+            new Color(25, 150, 75), new Color(230, 135, 20), new Color(130, 60, 200), new Color(0, 150, 160),
+            new Color(220, 70, 160), new Color(140, 90, 40));
     private static final int POLL_MILLIS = 30;
     /** Opens the Bluetooth part of System Settings on macOS. */
     private static final String BLUETOOTH_SETTINGS = "x-apple.systempreferences:com.apple.BluetoothSettings";
@@ -134,20 +135,22 @@ public final class ControllerLobbyView {
         JLabel course = new JLabel(courseName);
         course.setFont(Theme.font(Font.PLAIN, 20));
         course.setForeground(Theme.MUTED);
-        JLabel how = new JLabel("Anslut 1–4 Xbox-kontroller och tryck A på kontrollen för att gå med. "
+        JLabel how = new JLabel("Anslut 1–" + Gamepads.MAX_PADS + " Xbox-kontroller och tryck A på kontrollen för att gå med. "
                 + "Starta här eller med menyknappen på en kontroll.");
         how.setFont(Theme.font(Font.PLAIN, 17));
         how.setForeground(Theme.TITLE);
 
-        JPanel grid = new JPanel(new GridLayout(1, Gamepads.MAX_PADS, 16, 0));
+        // The players' places, four in a row.
+        int slotRows = (Gamepads.MAX_PADS + 3) / 4;
+        JPanel grid = new JPanel(new GridLayout(slotRows, 4, 16, 16));
         grid.setOpaque(false);
         for (int i = 0; i < Gamepads.MAX_PADS; i++) {
             SlotPanel slot = new SlotPanel(i);
             slots.add(slot);
             grid.add(slot);
         }
-        grid.setPreferredSize(new Dimension(1000, 190));
-        grid.setMaximumSize(new Dimension(1400, 190));
+        grid.setPreferredSize(new Dimension(1000, 150 * slotRows));
+        grid.setMaximumSize(new Dimension(1400, 150 * slotRows));
 
         connectedText.setFont(Theme.font(Font.PLAIN, 15));
         connectedText.setForeground(Theme.MUTED);
