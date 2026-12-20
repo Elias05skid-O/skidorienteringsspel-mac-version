@@ -64,7 +64,7 @@ public final class RaceController implements RaceInputListener {
     /** How fast a game controller's right stick turns the map, at most, in radians per real second. */
     private static final double MAP_TURN_SPEED = Math.toRadians(150);
     /** With a game controller: how long a boost lasts, in real seconds. */
-    static final double BOOST_SECONDS = 3;
+    static final double BOOST_SECONDS = 5;
     /** With a game controller: how long the boost takes to charge, in real seconds. */
     static final double BOOST_CHARGE_SECONDS = 20;
     /** With a game controller: the boost gives full gas and this much more speed. */
