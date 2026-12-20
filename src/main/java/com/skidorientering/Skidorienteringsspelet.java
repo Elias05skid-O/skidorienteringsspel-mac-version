@@ -1,5 +1,6 @@
 package com.skidorientering;
 
+import com.skidorientering.controllers.MultiplayerRace;
 import com.skidorientering.controllers.RaceController;
 import com.skidorientering.models.CourseCatalog;
 import com.skidorientering.models.CourseCheck;
@@ -10,8 +11,10 @@ import com.skidorientering.models.RaceSetup;
 import com.skidorientering.models.SkiingMode;
 import com.skidorientering.models.erg.ErgBluetooth;
 import com.skidorientering.models.erg.ErgSettings;
+import com.skidorientering.models.gamepad.Gamepads;
 import com.skidorientering.models.mapanalysis.CourseLayout;
 import com.skidorientering.models.mapanalysis.MapPoint;
+import com.skidorientering.views.ControllerLobbyView;
 import com.skidorientering.views.CourseSelectView;
 import com.skidorientering.views.LoadingView;
 import com.skidorientering.views.RaceView;
@@ -29,6 +32,8 @@ import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutorService;
@@ -45,6 +50,8 @@ public final class Skidorienteringsspelet {
     private static CompletableFuture<CourseCatalog> courses;
     private static volatile int coursesChecked;
     private static volatile int coursesTotal;
+    /** The game controllers that joined the last race with several players, so they join again. */
+    private static List<Integer> lastPads = List.of();
 
     private Skidorienteringsspelet() {
         throw new IllegalStateException("Utility class");
@@ -143,9 +150,19 @@ public final class Skidorienteringsspelet {
             RaceSetup setup = RaceSetup.load(first);
             System.out.println("Laddade " + first.displayName() + " (" + first.dateDisplayName() + "): "
                     + (setup.layout() == null ? "ingen bana" : setup.layout().controls().size() + " kontroller"));
+            // The game controllers are read with native code, which must load inside the app too.
+            Gamepads pads = Gamepads.get();
+            long until = System.currentTimeMillis() + 5000;
+            while (!pads.isReady() && System.currentTimeMillis() < until) {
+                Thread.sleep(50);
+            }
+            if (!pads.isReady() || pads.problem() != null) {
+                throw new IllegalStateException(pads.isReady() ? pads.problem() : "spelkontrollerna startade inte");
+            }
+            System.out.println("Spelkontroller: " + pads.pads().size() + " anslutna");
             System.out.println("OK");
             System.exit(0);
-        } catch (IOException | RuntimeException e) {
+        } catch (IOException | RuntimeException | InterruptedException e) {
             e.printStackTrace();
             System.exit(1);
         }
@@ -197,7 +214,7 @@ public final class Skidorienteringsspelet {
      */
     private static void showCourseSelection() {
         withCourses(catalog -> new CourseSelectView(catalog, Skidorienteringsspelet::startCourse,
-                Skidorienteringsspelet::showStartScreen).show());
+                Skidorienteringsspelet::showControllerLobby, Skidorienteringsspelet::showStartScreen).show());
     }
 
     /**
@@ -218,6 +235,38 @@ public final class Skidorienteringsspelet {
             RaceView view = createView(course, setup, setup.speeds().sourceDescription());
             new RaceController(setup, mode, view, Skidorienteringsspelet::showCourseSelection);
             view.show();
+        });
+    }
+
+    /**
+     * Shows the screen where the players connect their game controllers before a race on the chosen course.
+     * @param course the course the players picked
+     */
+    private static void showControllerLobby(CourseInfo course) {
+        new ControllerLobbyView(course.displayName(), lastPads,
+                (players, mode) -> startMultiplayer(course, players, mode),
+                Skidorienteringsspelet::showCourseSelection).show();
+    }
+
+    /**
+     * Starts a race with several players with game controllers, in a split screen.
+     * @param course the course the players picked
+     * @param players the players who joined
+     * @param mode how all players steer
+     */
+    private static void startMultiplayer(CourseInfo course, List<ControllerLobbyView.Player> players,
+                                         SkiingMode mode) {
+        lastPads = players.stream().map(ControllerLobbyView.Player::padId).toList();
+        loadThen(course, () -> showControllerLobby(course), setup -> {
+            List<RaceView> views = new ArrayList<>();
+            for (ControllerLobbyView.Player player : players) {
+                RaceView view = RaceView.forPlayer(player.name(), player.color(), setup.map(),
+                        setup.speeds().sourceDescription());
+                prepareView(view, course, setup);
+                views.add(view);
+            }
+            new MultiplayerRace(course.displayName(), course.roundAndDateDisplayName(), setup, mode, players, views,
+                    () -> showControllerLobby(course)).show();
         });
     }
 
@@ -273,6 +322,12 @@ public final class Skidorienteringsspelet {
     private static RaceView createView(CourseInfo course, RaceSetup setup, String speedSource) {
         RaceView view = new RaceView(course.displayName(), course.roundAndDateDisplayName(), setup.map(),
                 speedSource);
+        prepareView(view, course, setup);
+        return view;
+    }
+
+    /** Draws the course on the view's map, and loads the sharper map in the background. */
+    private static void prepareView(RaceView view, CourseInfo course, RaceSetup setup) {
         // The sharper map takes a few seconds to make: the race starts without it.
         Thread sharper = new Thread(() -> {
             try {
@@ -292,7 +347,6 @@ public final class Skidorienteringsspelet {
         } else {
             view.showCourseProblem(setup.layoutProblem());
         }
-        return view;
     }
 
     private static Point2D toPoint(MapPoint p) {

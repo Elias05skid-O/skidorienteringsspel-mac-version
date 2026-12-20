@@ -14,7 +14,7 @@ import java.util.Set;
  * W, A, S and D, and both work at the same time. Two keys together, like up and right, steer diagonally.
  * Q and E, or the number keys, set how much of the skier's speed is used.
  */
-public final class SteeringInput {
+public final class SteeringInput implements Steering {
     /** How much Q and E change the speed, in percent. */
     private static final int EFFORT_STEP = 10;
 
@@ -95,6 +95,7 @@ public final class SteeringInput {
     /**
      * @return -1 to steer left, 1 to steer right, 0 for neither
      */
+    @Override
     public int getDirectionX() {
         return held(KeyEvent.VK_RIGHT, KeyEvent.VK_D) - held(KeyEvent.VK_LEFT, KeyEvent.VK_A);
     }
@@ -102,6 +103,7 @@ public final class SteeringInput {
     /**
      * @return -1 to steer up, 1 to steer down, 0 for neither
      */
+    @Override
     public int getDirectionY() {
         return held(KeyEvent.VK_DOWN, KeyEvent.VK_S) - held(KeyEvent.VK_UP, KeyEvent.VK_W);
     }

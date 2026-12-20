@@ -66,8 +66,21 @@ public final class RaceView {
     private static final Color COURSE = new Color(177, 97, 254);
     private static final double TOAST_SECONDS = 3;
 
+    /** The window, or null when the view is one player's part of a shared screen. */
     private final JFrame frame;
+    /** Everything the view shows: the header and the map. */
+    private final JPanel content;
     private final MapPanel mapPanel;
+    /** True for one player's part of a shared screen: less text, so the map is seen. */
+    private final boolean compact;
+    /** The colour of the skier's arrow and tail. */
+    private final Color skierColor;
+    /** The other players on the same map, drawn as small dots; empty with one player. */
+    private List<Point2D> others = List.of();
+    private List<Color> otherColors = List.of();
+    private String resultHint = "R = åk igen   ·   Esc = välj en annan bana";
+    /** The text next to the player's name in a shared screen, such as the controller's name. */
+    private JLabel playerDetail;
     private final BufferedImage map;
     /** A sharper copy of the map for zooming in, once it has been made; else null. Only on the Swing thread. */
     private BufferedImage detail;
@@ -123,31 +136,70 @@ public final class RaceView {
      * @param speedSource a short text about where the speeds come from
      */
     public RaceView(String title, String subtitle, BufferedImage map, String speedSource) {
+        this(title, subtitle, map, speedSource, null);
+    }
+
+    /**
+     * Creates one player's part of a shared screen: no window of its own, a header in the player's colour
+     * and less text on the map. Put {@link #getComponent()} in the shared window.
+     * @param playerName the player's name, such as "Spelare 1"
+     * @param color the player's colour, used for the header and the arrow
+     * @param map the map image
+     * @param speedSource a short text about where the speeds come from
+     * @return the view
+     */
+    public static RaceView forPlayer(String playerName, Color color, BufferedImage map, String speedSource) {
+        return new RaceView(playerName, "", map, speedSource, color);
+    }
+
+    private RaceView(String title, String subtitle, BufferedImage map, String speedSource, Color playerColor) {
         if (!SwingUtilities.isEventDispatchThread()) {
             throw new IllegalStateException("RaceView must be created on the event dispatch thread");
         }
         this.map = map;
         this.speedSource = speedSource;
-        frame = new JFrame("Elias skidorienteringsspel – " + title);
-        frame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
+        compact = playerColor != null;
+        skierColor = compact ? playerColor : TAIL;
+        if (compact) {
+            frame = null;
+        } else {
+            frame = new JFrame("Elias skidorienteringsspel – " + title);
+            frame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
+        }
 
-        JLabel titleLabel = new JLabel(title);
-        titleLabel.setFont(Theme.font(Font.BOLD, 20));
-        titleLabel.setForeground(Theme.TITLE);
-        JLabel subtitleLabel = new JLabel(subtitle);
-        subtitleLabel.setFont(Theme.font(Font.PLAIN, 13));
-        subtitleLabel.setForeground(Theme.MUTED);
-        JPanel texts = new JPanel();
-        texts.setOpaque(false);
-        texts.setLayout(new BoxLayout(texts, BoxLayout.Y_AXIS));
-        texts.add(titleLabel);
-        texts.add(Box.createVerticalStrut(2));
-        texts.add(subtitleLabel);
+        JPanel header;
+        if (compact) {
+            // A thin bar in the player's colour, so everyone sees whose part is whose.
+            JLabel name = new JLabel(title);
+            name.setFont(Theme.font(Font.BOLD, 18));
+            name.setForeground(Color.WHITE);
+            playerDetail = new JLabel(subtitle);
+            playerDetail.setFont(Theme.font(Font.PLAIN, 13));
+            playerDetail.setForeground(new Color(255, 255, 255, 220));
+            header = new JPanel(new BorderLayout(14, 0));
+            header.setBackground(playerColor);
+            header.setBorder(BorderFactory.createEmptyBorder(5, 12, 5, 12));
+            header.add(name, BorderLayout.WEST);
+            header.add(playerDetail, BorderLayout.CENTER);
+        } else {
+            JLabel titleLabel = new JLabel(title);
+            titleLabel.setFont(Theme.font(Font.BOLD, 20));
+            titleLabel.setForeground(Theme.TITLE);
+            JLabel subtitleLabel = new JLabel(subtitle);
+            subtitleLabel.setFont(Theme.font(Font.PLAIN, 13));
+            subtitleLabel.setForeground(Theme.MUTED);
+            JPanel texts = new JPanel();
+            texts.setOpaque(false);
+            texts.setLayout(new BoxLayout(texts, BoxLayout.Y_AXIS));
+            texts.add(titleLabel);
+            texts.add(Box.createVerticalStrut(2));
+            texts.add(subtitleLabel);
 
-        JPanel header = new JPanel(new BorderLayout(20, 0));
-        header.setBackground(Theme.BACKGROUND);
-        header.setBorder(BorderFactory.createEmptyBorder(12, 20, 12, 20));
-        header.add(texts, BorderLayout.CENTER);
+            header = new JPanel(new BorderLayout(20, 0));
+            header.setBackground(Theme.BACKGROUND);
+            header.setBorder(BorderFactory.createEmptyBorder(12, 20, 12, 20));
+            header.add(texts, BorderLayout.CENTER);
+        }
 
         mapPanel = new MapPanel();
         mapPanel.setFocusable(true);
@@ -170,12 +222,49 @@ public final class RaceView {
             mapPanel.repaint();
         });
 
-        JPanel content = new JPanel(new BorderLayout());
+        content = new JPanel(new BorderLayout());
         content.add(header, BorderLayout.NORTH);
         content.add(mapPanel, BorderLayout.CENTER);
-        frame.setContentPane(content);
-        frame.setSize(1200, 850);
-        Theme.fillScreen(frame);
+        if (frame != null) {
+            frame.setContentPane(content);
+            frame.setSize(1200, 850);
+            Theme.fillScreen(frame);
+        }
+    }
+
+    /**
+     * @return everything the view shows, to put in a shared window
+     */
+    public JPanel getComponent() {
+        return content;
+    }
+
+    /**
+     * Sets the text next to the player's name in a shared screen.
+     * @param text such as the controller's name
+     */
+    public void setPlayerDetail(String text) {
+        if (playerDetail != null) {
+            playerDetail.setText(text);
+        }
+    }
+
+    /**
+     * Sets the last line of the result box after the finish, which says how to go on.
+     * @param hint such as "R = åk igen"
+     */
+    public void setResultHint(String hint) {
+        resultHint = hint;
+    }
+
+    /**
+     * Shows the other players on the same map as small dots in their colours.
+     * @param positions where they are, in map pixels
+     * @param colors their colours, in the same order
+     */
+    public void showOthers(List<Point2D> positions, List<Color> colors) {
+        others = List.copyOf(positions);
+        otherColors = List.copyOf(colors);
     }
 
     /**
@@ -190,7 +279,7 @@ public final class RaceView {
         JPanel wrapper = new JPanel(new BorderLayout());
         wrapper.setOpaque(false);
         wrapper.add(back, BorderLayout.NORTH);
-        ((JPanel) frame.getContentPane().getComponent(0)).add(wrapper, BorderLayout.EAST);
+        ((JPanel) content.getComponent(0)).add(wrapper, BorderLayout.EAST);
     }
 
     /**
@@ -253,7 +342,9 @@ public final class RaceView {
      * Shows the window and gives the map keyboard focus.
      */
     public void show() {
-        Theme.showFullScreen(frame);
+        if (frame != null) {
+            Theme.showFullScreen(frame);
+        }
         mapPanel.requestFocusInWindow();
     }
 
@@ -261,7 +352,9 @@ public final class RaceView {
      * Closes the window.
      */
     public void close() {
-        frame.dispose();
+        if (frame != null) {
+            frame.dispose();
+        }
     }
 
     /**
@@ -349,13 +442,15 @@ public final class RaceView {
                 drawNumbers(g2, onMap);
             }
 
+            drawOthers(g2, onMap);
             drawTail(g2, tail);
             if (moveTarget != null) {
                 drawMoveTarget(g2, onMap.transform(moveTarget, null));
             }
             drawArrow(g2, at, status.heading() - cameraTurn);
             drawInfo(g2);
-            if (finish != null) {
+            // In a small shared part the split times would hide the map: the info box tells the next control.
+            if (finish != null && !compact) {
                 drawSplits(g2);
             }
             drawHelp(g2);
@@ -514,7 +609,7 @@ public final class RaceView {
             List<Double> punches = status.punchTimes();
             double time = punches.getLast();
             String[] lines = {"Mål!", formatTime(time), controls.size() + " kontroller tagna i rätt ordning",
-                "R = åk igen   ·   Esc = välj en annan bana"};
+                resultHint};
             int w = 420;
             int h = 200;
             int x = (getWidth() - w) / 2;
@@ -648,12 +743,26 @@ public final class RaceView {
             g2.draw(new Line2D.Double(p.getX() - 4, p.getY() + 4, p.getX() + 4, p.getY() - 4));
         }
 
+        /** The other players on the same map, as dots with a white edge. */
+        private void drawOthers(Graphics2D g2, AffineTransform onMap) {
+            g2.setStroke(new BasicStroke(2f));
+            for (int i = 0; i < others.size(); i++) {
+                Point2D p = onMap.transform(others.get(i), null);
+                double r = 6;
+                Ellipse2D dot = new Ellipse2D.Double(p.getX() - r, p.getY() - r, 2 * r, 2 * r);
+                g2.setColor(otherColors.get(i));
+                g2.fill(dot);
+                g2.setColor(Color.WHITE);
+                g2.draw(dot);
+            }
+        }
+
         /** The tail fades out towards its oldest end. */
         private void drawTail(Graphics2D g2, List<Point2D> tail) {
             g2.setStroke(new BasicStroke(4.5f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
             for (int i = 1; i < tail.size(); i++) {
                 int alpha = (int) (40 + 200.0 * i / tail.size());
-                g2.setColor(new Color(TAIL.getRed(), TAIL.getGreen(), TAIL.getBlue(), alpha));
+                g2.setColor(new Color(skierColor.getRed(), skierColor.getGreen(), skierColor.getBlue(), alpha));
                 Point2D a = tail.get(i - 1);
                 Point2D b = tail.get(i);
                 g2.drawLine((int) Math.round(a.getX()), (int) Math.round(a.getY()),
@@ -674,7 +783,7 @@ public final class RaceView {
             g2.setStroke(new BasicStroke(2.5f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
             g2.setColor(Color.WHITE);
             g2.draw(shape);
-            g2.setColor(TAIL);
+            g2.setColor(skierColor);
             g2.fill(shape);
         }
 
@@ -688,12 +797,14 @@ public final class RaceView {
                         : next < controls.size() ? "Nästa: kontroll " + (next + 1) + " av " + controls.size()
                         : "Nästa: mål");
             }
-            lines.addAll(List.of(
-                String.format(Locale.ROOT, "Fart: %.1f km/h", status.speedKmh()),
-                "Underlag: " + status.trail(),
-                "Lutning: " + grade,
-                "Tempo: " + status.tempo() + "× verklig tid",
-                speedSource));
+            lines.add(String.format(Locale.ROOT, "Fart: %.1f km/h", status.speedKmh()));
+            if (!compact) {
+                lines.addAll(List.of(
+                    "Underlag: " + status.trail(),
+                    "Lutning: " + grade,
+                    "Tempo: " + status.tempo() + "× verklig tid",
+                    speedSource));
+            }
             int x = 16;
             int y = 16;
             int w = 280;
@@ -726,7 +837,7 @@ public final class RaceView {
                 }
                 return;
             }
-            String text = "Kraft: " + status.effort() + " %   (Q / E, 1–0)";
+            String text = "Kraft: " + status.effort() + " %   " + (compact ? "(RB / LB)" : "(Q / E, 1–0)");
             g2.setFont(Theme.font(Font.BOLD, 14));
             g2.setColor(Theme.TITLE);
             g2.drawString(text, x, y);
@@ -740,7 +851,7 @@ public final class RaceView {
 
         private void drawHelp(Graphics2D g2) {
             if (!status.notice().isEmpty() && !status.finished()) {
-                g2.setFont(Theme.font(Font.BOLD, 17));
+                g2.setFont(Theme.font(Font.BOLD, compact ? 14 : 17));
                 int w = g2.getFontMetrics().stringWidth(status.notice()) + 32;
                 int h = g2.getFontMetrics().getHeight() + 14;
                 int x = (getWidth() - w) / 2;
@@ -753,7 +864,8 @@ public final class RaceView {
                 g2.drawString(status.notice(), x + 16, y + 7 + g2.getFontMetrics().getAscent());
             }
             String text = status.started() ? helpWhileSkiing : helpBeforeStart;
-            g2.setFont(Theme.font(status.started() ? Font.PLAIN : Font.BOLD, status.started() ? 13 : 18));
+            int size = compact ? (status.started() ? 12 : 15) : (status.started() ? 13 : 18);
+            g2.setFont(Theme.font(status.started() ? Font.PLAIN : Font.BOLD, size));
             int w = g2.getFontMetrics().stringWidth(text) + 28;
             int h = g2.getFontMetrics().getHeight() + 14;
             int x = (getWidth() - w) / 2;

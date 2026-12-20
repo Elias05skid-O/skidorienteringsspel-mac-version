@@ -17,6 +17,7 @@ import com.skidorientering.models.mapanalysis.TrailType;
 import com.skidorientering.views.RaceInputListener;
 import com.skidorientering.views.RaceStatus;
 import com.skidorientering.views.RaceView;
+import com.skidorientering.views.Steering;
 import com.skidorientering.views.SteeringInput;
 
 import javax.swing.Timer;
@@ -64,7 +65,7 @@ public final class RaceController implements RaceInputListener {
     /** The SkiErg settings, or null when the race is played on the keyboard. */
     private final ErgSettings erg;
     private final RaceView view;
-    private final SteeringInput input;
+    private final Steering input;
     private final Runnable onBack;
     private final Timer timer;
     private Skier skier;
@@ -98,6 +99,8 @@ public final class RaceController implements RaceInputListener {
     private Boolean ergWasConnected;
     /** Where the player clicked to ski straight to, or null when the keys steer. */
     private MapPoint clickTarget;
+    /** What was shown at the last frame. */
+    private RaceStatus lastStatus;
 
     /**
      * Connects the race to its view and starts the game loop.
@@ -107,7 +110,21 @@ public final class RaceController implements RaceInputListener {
      * @param onBack called when the player wants to choose another course
      */
     public RaceController(RaceSetup setup, SkiingMode mode, RaceView view, Runnable onBack) {
-        this(setup, mode, null, view, onBack);
+        this(setup, mode, null, view, null, onBack);
+    }
+
+    /**
+     * Connects a race steered with something other than the keyboard, such as a game controller, to its view
+     * and starts the game loop. The one-off presses (stop and go, the way at the next junction, ...) are sent
+     * to this controller as a {@link RaceInputListener}.
+     * @param setup the course, map and speeds
+     * @param mode how the skier is steered
+     * @param view the race view
+     * @param steering the held steering direction
+     */
+    public RaceController(RaceSetup setup, SkiingMode mode, RaceView view, Steering steering) {
+        this(setup, mode, null, view, steering, () -> {
+        });
     }
 
     /**
@@ -118,10 +135,11 @@ public final class RaceController implements RaceInputListener {
      * @param onBack called when the player wants to choose another course
      */
     public RaceController(RaceSetup setup, ErgSettings erg, RaceView view, Runnable onBack) {
-        this(setup, SkiingMode.TRAILS, erg, view, onBack);
+        this(setup, SkiingMode.TRAILS, erg, view, null, onBack);
     }
 
-    private RaceController(RaceSetup setup, SkiingMode mode, ErgSettings erg, RaceView view, Runnable onBack) {
+    private RaceController(RaceSetup setup, SkiingMode mode, ErgSettings erg, RaceView view, Steering steering,
+                           Runnable onBack) {
         this.erg = erg;
         this.setup = setup;
         this.mode = mode;
@@ -131,8 +149,12 @@ public final class RaceController implements RaceInputListener {
         if (erg != null) {
             networkErg = NetworkErg.listen(NetworkErg.PORT).orElse(null);
         }
-        this.input = new SteeringInput(view.getInputComponent(), this);
-        view.setInputListener(this);
+        if (steering != null) {
+            this.input = steering;
+        } else {
+            this.input = new SteeringInput(view.getInputComponent(), this);
+            view.setInputListener(this);
+        }
         if (erg != null) {
             updateErgHelp(System.nanoTime());
         } else if (mode == SkiingMode.TRAILS) {
@@ -368,15 +390,33 @@ public final class RaceController implements RaceInputListener {
         return setup.elevation().gradeAt(at.x(), at.y(), dx, dy);
     }
 
+    /**
+     * Stops the game loop, without telling anyone: for when several races are stopped at once.
+     */
+    public void stop() {
+        timer.stop();
+        if (networkErg != null) {
+            networkErg.close();
+        }
+    }
+
+    /**
+     * @return what was shown at the last frame: the time, the controls taken, whether the skier is in the finish
+     */
+    public RaceStatus status() {
+        return lastStatus;
+    }
+
     private void showStatus(TrailType trail, double grade) {
         MapPoint at = skier.getPosition();
         List<Point2D> tail = skier.getTail().stream()
                 .map(p -> (Point2D) new Point2D.Double(p.position().x(), p.position().y()))
                 .toList();
-        view.update(new RaceStatus(new Point2D.Double(at.x(), at.y()), skier.getHeading(), tail,
+        lastStatus = new RaceStatus(new Point2D.Double(at.x(), at.y()), skier.getHeading(), tail,
                 skier.getRaceSeconds(), isFinished() ? 0 : skier.getSpeedKmh(), trail.getDisplayName(), grade,
                 tempo(), started, progress == null ? List.of() : progress.getPunchTimes(),
-                isFinished(), notice(), effort, ergText()));
+                isFinished(), notice(), effort, ergText());
+        view.update(lastStatus);
     }
 
     /** What the player needs to know right now in the trail mode. */
@@ -384,12 +424,15 @@ public final class RaceController implements RaceInputListener {
         if (mode != SkiingMode.TRAILS || !started || isFinished()) {
             return "";
         }
+        // With a game controller the buttons are named instead of the keys.
+        boolean keys = input instanceof SteeringInput;
         if (!going) {
-            return "Stannad – tryck på mellanslag för att åka vidare";
+            return keys ? "Stannad – tryck på mellanslag för att åka vidare" : "Stannad – tryck A för att åka vidare";
         }
         return switch (trailStop) {
-            case TRAIL_ENDS -> "Spåret tar slut – tryck ↓ eller S för att vända";
-            case CHOOSE_WAY -> "Korsning – välj ← vänster eller → höger";
+            case TRAIL_ENDS -> keys ? "Spåret tar slut – tryck ↓ eller S för att vända"
+                    : "Spåret tar slut – tryck ned för att vända";
+            case CHOOSE_WAY -> keys ? "Korsning – välj ← vänster eller → höger" : "Korsning – välj vänster eller höger";
             case NONE -> follower.getPlanned() == TrailFollower.Turn.NONE ? ""
                     : "Nästa korsning: " + follower.getPlanned().getDisplayName();
         };

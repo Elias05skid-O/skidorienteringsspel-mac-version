@@ -8,7 +8,7 @@
     <artifactId>skidorienteringsspelet</artifactId>
     <!-- Spelets version. Höj den inför varje ny version du skickar ut, till exempel 1.0.1 eller 1.1.0
          (bara siffror och punkter). Spelet visar den, och uppdateringskontrollen jämför den. -->
-    <version>1.0.2</version>
+    <version>1.1.0</version>
     <packaging>jar</packaging>
 
     <name>Skidorienteringsspelet</name>
@@ -27,6 +27,12 @@
     </properties>
 
     <dependencies>
+        <!-- Xbox-kontroller (och andra spelkontroller) i flerspelarläget, via SDL. -->
+        <dependency>
+            <groupId>com.badlogicgames.jamepad</groupId>
+            <artifactId>jamepad</artifactId>
+            <version>2.30.0.0</version>
+        </dependency>
         <dependency>
             <groupId>org.junit.jupiter</groupId>
             <artifactId>junit-jupiter</artifactId>

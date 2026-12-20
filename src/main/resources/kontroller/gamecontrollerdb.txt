@@ -1,0 +1,2 @@
+# Extra kontrollmappningar för SDL (format som gamecontrollerdb.txt).
+# SDL:s inbyggda mappningar täcker redan Xbox-kontroller, så filen är tom.

@@ -47,6 +47,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 
 /**
  * The screen where the player chooses competition type, competition, class and course.
@@ -64,6 +65,8 @@ public class CourseSelectView {
     private final BiConsumer<CourseInfo, SkiingMode> onStart;
     /** Called when the player starts with the SkiErg, or null on the keyboard screen. */
     private final BiConsumer<CourseInfo, ErgSettings> onErgStart;
+    /** Called when the players choose to ski with game controllers, or null when that is not offered. */
+    private final Consumer<CourseInfo> onMultiplayer;
     private final Runnable onBack;
     private final JFrame frame;
 
@@ -92,7 +95,20 @@ public class CourseSelectView {
      * @param onBack called when the player wants to go back to the welcome screen
      */
     public CourseSelectView(CourseCatalog catalog, BiConsumer<CourseInfo, SkiingMode> onStart, Runnable onBack) {
-        this(catalog, onStart, null, onBack);
+        this(catalog, onStart, null, null, onBack);
+    }
+
+    /**
+     * Creates the course selection screen with a third start button, for several players with game
+     * controllers.
+     * @param catalog the courses to choose from
+     * @param onStart called with the chosen course and way of skiing when the player presses start
+     * @param onMultiplayer called with the chosen course when the players choose to ski with controllers
+     * @param onBack called when the player wants to go back to the welcome screen
+     */
+    public CourseSelectView(CourseCatalog catalog, BiConsumer<CourseInfo, SkiingMode> onStart,
+                            Consumer<CourseInfo> onMultiplayer, Runnable onBack) {
+        this(catalog, onStart, null, onMultiplayer, onBack);
     }
 
     /**
@@ -105,17 +121,19 @@ public class CourseSelectView {
      */
     public static CourseSelectView forSkiErg(CourseCatalog catalog, BiConsumer<CourseInfo, ErgSettings> onStart,
                                              Runnable onBack) {
-        return new CourseSelectView(catalog, null, onStart, onBack);
+        return new CourseSelectView(catalog, null, onStart, null, onBack);
     }
 
     private CourseSelectView(CourseCatalog catalog, BiConsumer<CourseInfo, SkiingMode> onStart,
-                             BiConsumer<CourseInfo, ErgSettings> onErgStart, Runnable onBack) {
+                             BiConsumer<CourseInfo, ErgSettings> onErgStart, Consumer<CourseInfo> onMultiplayer,
+                             Runnable onBack) {
         if (!SwingUtilities.isEventDispatchThread()) {
             throw new IllegalStateException("CourseSelectView must be created on the event dispatch thread");
         }
         this.catalog = catalog;
         this.onStart = onStart;
         this.onErgStart = onErgStart;
+        this.onMultiplayer = onMultiplayer;
         this.onBack = onBack;
         frame = new JFrame("Elias skidorienteringsspel – välj bana");
         frame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
@@ -256,7 +274,7 @@ public class CourseSelectView {
 
     /** One start button for each way of skiing on the keyboard. */
     private JPanel createModeButtons() {
-        JPanel buttons = new JPanel(new GridLayout(1, SkiingMode.values().length, 12, 0));
+        JPanel buttons = new JPanel(new GridLayout(1, 0, 12, 0));
         buttons.setOpaque(false);
         for (SkiingMode mode : SkiingMode.values()) {
             // The name in bold and what it means in smaller letters below, so the text fits.
@@ -269,6 +287,20 @@ public class CourseSelectView {
                 if (selectedCourse != null) {
                     // The screen stays while the map loads, so the desktop does not flash up in between.
                     onStart.accept(selectedCourse, mode);
+                    frame.dispose();
+                }
+            });
+            startButtons.add(button);
+            buttons.add(button);
+        }
+        if (onMultiplayer != null) {
+            JButton button = OptionButton.action("<html><center><b>Flera spelare</b><br><span style='font-size:85%;"
+                    + "font-weight:normal'>1–4 Xbox-kontroller</span></center></html>", false);
+            button.setToolTipText("Flera spelare med Xbox-kontroller, skärmen delas");
+            button.setPreferredSize(new Dimension(0, 62));
+            button.addActionListener(e -> {
+                if (selectedCourse != null) {
+                    onMultiplayer.accept(selectedCourse);
                     frame.dispose();
                 }
             });
