@@ -62,6 +62,12 @@ public final class RaceController implements RaceInputListener {
     private static final double ARRIVED_PIXELS = 1.5;
     /** How fast a game controller's right stick turns the map, at most, in radians per real second. */
     private static final double MAP_TURN_SPEED = Math.toRadians(150);
+    /** With a game controller: how long a boost lasts, in real seconds. */
+    static final double BOOST_SECONDS = 3;
+    /** With a game controller: how long the boost takes to charge, in real seconds. */
+    static final double BOOST_CHARGE_SECONDS = 20;
+    /** With a game controller: the boost gives full gas and this much more speed. */
+    static final double BOOST_FACTOR = 1.5;
 
     private final RaceSetup setup;
     private final SkiingMode mode;
@@ -106,6 +112,10 @@ public final class RaceController implements RaceInputListener {
     private RaceStatus lastStatus;
     /** True while the skier waits for a start together with others: no moving, no clock. */
     private boolean waitingForStart;
+    /** How far the boost has charged, from 0 to 1. */
+    private double boostCharge;
+    /** How long the boost still lasts, in real seconds; 0 when it is off. */
+    private double boostLeft;
 
     /**
      * Connects the race to its view and starts the game loop.
@@ -188,7 +198,7 @@ public final class RaceController implements RaceInputListener {
         double grade;
         if (input instanceof AnalogSteering sticks) {
             view.turnMap(sticks.mapTurn() * MAP_TURN_SPEED * realSeconds);
-            grade = skiWithSticks(sticks, at, trail, seconds);
+            grade = skiWithSticks(sticks, at, trail, seconds, realSeconds);
         } else if (erg != null) {
             grade = skiWithErg(at, seconds, now);
         } else if (mode == SkiingMode.TRAILS) {
@@ -246,7 +256,8 @@ public final class RaceController implements RaceInputListener {
      * The free mode with a game controller: the stick gives the way on the screen, the gas the speed and the
      * brake slows down. With the stick let go the skier keeps the heading, as on skis.
      */
-    private double skiWithSticks(AnalogSteering sticks, MapPoint at, TrailType trail, double seconds) {
+    private double skiWithSticks(AnalogSteering sticks, MapPoint at, TrailType trail, double seconds,
+                                 double realSeconds) {
         double stickX = sticks.stickX();
         double stickY = sticks.stickY();
         double dirX = 0;
@@ -262,8 +273,20 @@ public final class RaceController implements RaceInputListener {
         if (!started && !waitingForStart && sticks.throttle() > 0) {
             started = true;
         }
+        boolean racing = started && !waitingForStart && !isFinished();
+        // The boost charges while racing, is used up with A once full, and then charges again.
+        if (sticks.takeBoostPress() && racing && boostCharge >= 1) {
+            boostCharge = 0;
+            boostLeft = BOOST_SECONDS;
+        }
+        if (boostLeft > 0) {
+            boostLeft = Math.max(0, boostLeft - realSeconds);
+        } else if (racing) {
+            boostCharge = Math.min(1, boostCharge + realSeconds / BOOST_CHARGE_SECONDS);
+        }
         if (started && !isFinished()) {
-            skier.drive(dirX, dirY, speed(trail, grade) * sticks.throttle(), sticks.brake(), seconds,
+            double gas = boostLeft > 0 ? BOOST_FACTOR : sticks.throttle();
+            skier.drive(dirX, dirY, speed(trail, grade) * gas, sticks.brake(), seconds,
                     setup.metersPerPixel(), setup.map().getWidth(), setup.map().getHeight());
         }
         return grade;
@@ -469,7 +492,7 @@ public final class RaceController implements RaceInputListener {
                 tempo(), started, progress == null ? List.of() : progress.getPunchTimes(),
                 isFinished(), notice(),
                 input instanceof AnalogSteering sticks ? (int) Math.round(sticks.throttle() * 100) : effort,
-                ergText());
+                ergText(), input instanceof AnalogSteering ? boostCharge : Double.NaN, boostLeft > 0);
         view.update(lastStatus);
     }
 
@@ -515,6 +538,8 @@ public final class RaceController implements RaceInputListener {
         ergReading = ErgReading.NONE;
         ergAverage.clear();
         effort = NORMAL_EFFORT;
+        boostCharge = 0;
+        boostLeft = 0;
         setClickTarget(null);
         going = false;
         started = false;

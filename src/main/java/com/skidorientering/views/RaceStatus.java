@@ -20,9 +20,11 @@ import java.util.List;
  * @param effort how much of the skier's speed is used, in percent from 0 to 100
  * @param erg what the SkiErg says, one line for each thing (split by line breaks), such as
  *            "SkiErg 2:05 /500 m · 38 drag/min", or an empty string when the SkiErg is not used
+ * @param boostCharge how far the boost has charged, from 0 to 1 (1 = ready), or NaN when there is no boost
+ * @param boosting true while the boost is on
  */
 public record RaceStatus(Point2D position, double heading, List<Point2D> tail, double raceSeconds,
                          double speedKmh, String trail, double grade, int tempo, boolean started,
                          List<Double> punchTimes, boolean finished, String notice, int effort,
-                         String erg) {
+                         String erg, double boostCharge, boolean boosting) {
 }

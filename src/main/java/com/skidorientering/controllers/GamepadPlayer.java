@@ -12,6 +12,7 @@ import com.skidorientering.views.AnalogSteering;
  *   <li>Left stick (or the D-pad): the way to ski, on the screen.</li>
  *   <li>Right stick sideways: turns the map.</li>
  *   <li>RT: gas, more the harder it is pressed; LT: brake, the same way.</li>
+ *   <li>A: boost, once it has charged.</li>
  *   <li>The menu button (☰): a new start for everyone.</li>
  * </ul>
  */
@@ -25,6 +26,8 @@ public final class GamepadPlayer implements AnalogSteering {
     private Pad pad;
     private Pad last;
     private boolean gated;
+    /** A was pressed and the race has not taken the press yet. */
+    private boolean boostPress;
 
     /**
      * @param padId the controller's id, see {@link Pad#id()}
@@ -39,6 +42,17 @@ public final class GamepadPlayer implements AnalogSteering {
     public void poll() {
         last = pad;
         pad = Gamepads.get().pad(padId).orElse(null);
+        // Kept until the race takes it: the race reads at its own pace, so no press is lost or counted twice.
+        if (pad != null && last != null && !gated && pad.isPressed(Button.A) && !last.isPressed(Button.A)) {
+            boostPress = true;
+        }
+    }
+
+    @Override
+    public boolean takeBoostPress() {
+        boolean pressed = boostPress && !gated;
+        boostPress = false;
+        return pressed;
     }
 
     /**

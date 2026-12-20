@@ -10,8 +10,6 @@ import com.skidorientering.views.RaceView;
 
 import javax.swing.JComponent;
 import javax.swing.Timer;
-import java.awt.Color;
-import java.awt.geom.Point2D;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -153,19 +151,18 @@ public final class MultiplayerRace {
         }
     }
 
-    /** Each map shows where the other players are. */
+    /** Each map shows where the other players are, see-through so the player's own arrow stands out. */
     private void showOthers() {
         for (int i = 0; i < views.size(); i++) {
-            List<Point2D> positions = new ArrayList<>();
-            List<Color> colors = new ArrayList<>();
+            List<RaceView.OtherSkier> others = new ArrayList<>();
             for (int j = 0; j < races.size(); j++) {
                 RaceStatus status = races.get(j).status();
                 if (j != i && status != null) {
-                    positions.add(status.position());
-                    colors.add(players.get(j).color());
+                    others.add(new RaceView.OtherSkier(status.position(), status.heading(), players.get(j).color(),
+                            String.valueOf(players.get(j).number())));
                 }
             }
-            views.get(i).showOthers(positions, colors);
+            views.get(i).showOthers(others);
         }
     }
 

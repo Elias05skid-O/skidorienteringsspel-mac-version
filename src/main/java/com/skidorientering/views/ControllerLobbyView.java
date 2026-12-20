@@ -18,11 +18,15 @@ import javax.swing.Timer;
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Component;
+import java.awt.Desktop;
+import java.awt.desktop.AppForegroundEvent;
+import java.awt.desktop.AppForegroundListener;
 import java.awt.Dimension;
 import java.awt.Font;
 import java.awt.Graphics;
 import java.awt.GridLayout;
 import java.awt.event.KeyEvent;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -39,9 +43,11 @@ public final class ControllerLobbyView {
     public static final List<Color> PLAYER_COLORS = List.of(new Color(30, 110, 200), new Color(215, 45, 55),
             new Color(25, 150, 75), new Color(230, 135, 20));
     private static final int POLL_MILLIS = 30;
+    /** Opens the Bluetooth part of System Settings on macOS. */
+    private static final String BLUETOOTH_SETTINGS = "x-apple.systempreferences:com.apple.BluetoothSettings";
     /** What the controller does in the race, as short lines. */
     public static final List<String> CONTROLLER_HELP = List.of("Vänster spak: åkriktning",
-            "Höger spak: vrid kartan", "RT: gas  ·  LT: broms", "☰: ny start för alla");
+            "Höger spak: vrid kartan", "RT: gas  ·  LT: broms", "A: boost (laddas upp)", "☰: ny start för alla");
 
     /**
      * A player who has joined.
@@ -72,6 +78,11 @@ public final class ControllerLobbyView {
     private final JLabel connectedText = new JLabel();
     private final JButton start = OptionButton.action("Starta", true);
     private boolean closed;
+    /** True after the Bluetooth settings were opened, until the game is in full screen again. */
+    private boolean leftForBluetooth;
+    /** True once the game has been in the background since the Bluetooth settings were opened. */
+    private boolean wasAway;
+    private AppForegroundListener returnListener;
 
     /**
      * Creates the screen.
@@ -140,13 +151,19 @@ public final class ControllerLobbyView {
 
         connectedText.setFont(Theme.font(Font.PLAIN, 15));
         connectedText.setForeground(Theme.MUTED);
-        JLabel pairing = new JLabel("<html><div style='width:760px;text-align:center'>Ansluta en Xbox-kontroll till Macen: håll in "
-                + "den lilla parkopplingsknappen ovanpå kontrollen tills Xbox-knappen blinkar snabbt, och välj "
-                + "sedan kontrollen i Systeminställningar → Bluetooth. Nästa gång räcker det att trycka på "
-                + "Xbox-knappen.</div></html>");
+        JLabel pairing = new JLabel("<html><div style='width:760px;text-align:center'>Ny kontroll: tryck på "
+                + "knappen nedan, håll in den lilla parkopplingsknappen ovanpå kontrollen tills Xbox-knappen blinkar "
+                + "snabbt och välj kontrollen i listan. Klicka sedan på spelet igen (eller ⌘-Tab), så kommer du "
+                + "tillbaka hit. Nästa gång räcker det att trycka på Xbox-knappen.</div></html>");
         pairing.setFont(Theme.font(Font.PLAIN, 14));
         pairing.setForeground(Theme.MUTED);
         pairing.setHorizontalAlignment(JLabel.CENTER);
+
+        JButton bluetooth = OptionButton.action("Öppna Bluetooth-inställningar", false);
+        bluetooth.setFocusable(false);
+        bluetooth.addActionListener(e -> openBluetooth());
+        bluetooth.setPreferredSize(new Dimension(360, 44));
+        bluetooth.setMaximumSize(new Dimension(360, 44));
 
         JLabel controls = new JLabel("<html><div style='width:900px;text-align:center'><b>Fri åkning, alla med samma fart."
                 + "</b> Alla startar samtidigt.<br>" + String.join("  ·  ", CONTROLLER_HELP) + "</div></html>");
@@ -166,7 +183,8 @@ public final class ControllerLobbyView {
         panel.registerKeyboardAction(e -> goBack(), KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0),
                 JComponent.WHEN_IN_FOCUSED_WINDOW);
 
-        for (JComponent c : new JComponent[] {title, course, how, grid, connectedText, pairing, controls, buttons}) {
+        for (JComponent c : new JComponent[] {title, course, how, grid, connectedText, pairing, bluetooth, controls,
+            buttons}) {
             c.setAlignmentX(Component.CENTER_ALIGNMENT);
         }
         panel.add(Box.createVerticalGlue());
@@ -181,7 +199,9 @@ public final class ControllerLobbyView {
         panel.add(connectedText);
         panel.add(Box.createVerticalStrut(6));
         panel.add(pairing);
-        panel.add(Box.createVerticalStrut(28));
+        panel.add(Box.createVerticalStrut(10));
+        panel.add(bluetooth);
+        panel.add(Box.createVerticalStrut(24));
         panel.add(controls);
         panel.add(Box.createVerticalStrut(24));
         panel.add(buttons);
@@ -261,9 +281,56 @@ public final class ControllerLobbyView {
         frame.dispose();
     }
 
+    /**
+     * Opens the Bluetooth settings over the game, to connect a controller. The game leaves full screen, and
+     * goes back to it when the player comes back to the game.
+     */
+    private void openBluetooth() {
+        listenForReturn();
+        leftForBluetooth = true;
+        Theme.leaveFullScreen(frame);
+        try {
+            new ProcessBuilder("open", BLUETOOTH_SETTINGS).start();
+        } catch (IOException e) {
+            leftForBluetooth = false;
+            Theme.showFullScreen(frame);
+            connectedText.setText("Kunde inte öppna Bluetooth-inställningarna: " + e.getMessage());
+        }
+    }
+
+    /** Back in full screen once the player has been in another app and comes back to the game. */
+    private void listenForReturn() {
+        if (returnListener != null || !Desktop.isDesktopSupported()
+                || !Desktop.getDesktop().isSupported(Desktop.Action.APP_EVENT_FOREGROUND)) {
+            return;
+        }
+        returnListener = new AppForegroundListener() {
+            @Override
+            public void appRaisedToForeground(AppForegroundEvent e) {
+                SwingUtilities.invokeLater(() -> {
+                    if (leftForBluetooth && wasAway && !closed) {
+                        leftForBluetooth = false;
+                        wasAway = false;
+                        Theme.showFullScreen(frame);
+                    }
+                });
+            }
+
+            @Override
+            public void appMovedToBackground(AppForegroundEvent e) {
+                SwingUtilities.invokeLater(() -> wasAway = leftForBluetooth);
+            }
+        };
+        Desktop.getDesktop().addAppEventListener(returnListener);
+    }
+
     private void close() {
         closed = true;
         timer.stop();
+        if (returnListener != null) {
+            Desktop.getDesktop().removeAppEventListener(returnListener);
+            returnListener = null;
+        }
     }
 
     /** One player's place: grey until a controller joins, then in the player's colour. */

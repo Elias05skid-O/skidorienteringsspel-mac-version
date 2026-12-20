@@ -53,6 +53,17 @@ final class Theme {
         frame.requestFocus();
     }
 
+    /**
+     * Leaves full screen, so another app (such as System Settings) can be seen; the window stays as it is.
+     * Back with {@link #showFullScreen}.
+     */
+    static void leaveFullScreen(JFrame frame) {
+        GraphicsDevice screen = screen();
+        if (screen.getFullScreenWindow() == frame) {
+            screen.setFullScreenWindow(null);
+        }
+    }
+
     private static GraphicsDevice screen() {
         return GraphicsEnvironment.getLocalGraphicsEnvironment().getDefaultScreenDevice();
     }

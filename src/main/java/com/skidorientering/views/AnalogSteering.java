@@ -30,6 +30,11 @@ public interface AnalogSteering extends Steering {
      */
     double mapTurn();
 
+    /**
+     * @return true once for each press on the boost button since the last call
+     */
+    boolean takeBoostPress();
+
     @Override
     default int getDirectionX() {
         return (int) Math.signum(stickX());

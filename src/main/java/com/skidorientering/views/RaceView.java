@@ -8,9 +8,11 @@ import javax.swing.JFrame;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.SwingUtilities;
+import java.awt.AlphaComposite;
 import java.awt.BasicStroke;
 import java.awt.BorderLayout;
 import java.awt.Color;
+import java.awt.Composite;
 import java.awt.Font;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
@@ -46,6 +48,12 @@ public final class RaceView {
     private static final Color TAIL = new Color(225, 30, 45);
     private static final Color PANEL = new Color(255, 255, 255, 225);
     private static final double MIN_ZOOM = 0.3;
+    /** How see-through the other players are: 1 is solid. */
+    private static final float OTHERS_ALPHA = 0.45f;
+    /** How see-through the other players' numbers are. */
+    private static final float OTHERS_LABEL_ALPHA = 0.8f;
+    /** The colour of the boost. */
+    private static final Color BOOST = new Color(120, 40, 200);
     private static final double MAX_ZOOM = 4;
     /** The zoom when following the skier without a course. */
     private static final double FOLLOW_ZOOM = 1.5;
@@ -76,8 +84,7 @@ public final class RaceView {
     /** The colour of the skier's arrow and tail. */
     private final Color skierColor;
     /** The other players on the same map, drawn as small dots; empty with one player. */
-    private List<Point2D> others = List.of();
-    private List<Color> otherColors = List.of();
+    private List<OtherSkier> others = List.of();
     private String resultHint = "R = åk igen   ·   Esc = välj en annan bana";
     /** The text next to the player's name in a shared screen, such as the controller's name. */
     private JLabel playerDetail;
@@ -264,13 +271,22 @@ public final class RaceView {
     }
 
     /**
-     * Shows the other players on the same map as small dots in their colours.
-     * @param positions where they are, in map pixels
-     * @param colors their colours, in the same order
+     * Another player on the same map.
+     * @param position where they are, in map pixels
+     * @param heading the way they face, in radians clockwise from north
+     * @param color their colour
+     * @param label a short name drawn next to them, such as "2"
      */
-    public void showOthers(List<Point2D> positions, List<Color> colors) {
-        others = List.copyOf(positions);
-        otherColors = List.copyOf(colors);
+    public record OtherSkier(Point2D position, double heading, Color color, String label) {
+    }
+
+    /**
+     * Shows the other players on the same map as see-through arrows in their colours, so the player's own
+     * arrow stands out. Only those inside the window show: the zoom does not change for them.
+     * @param skiers the other players
+     */
+    public void showOthers(List<OtherSkier> skiers) {
+        others = List.copyOf(skiers);
     }
 
     /**
@@ -471,7 +487,7 @@ public final class RaceView {
             if (moveTarget != null) {
                 drawMoveTarget(g2, onMap.transform(moveTarget, null));
             }
-            drawArrow(g2, at, status.heading() - cameraTurn);
+            drawArrow(g2, at, status.heading() - cameraTurn, skierColor, 1);
             drawInfo(g2);
             // In a small shared part the split times would hide the map: the info box tells the next control.
             if (finish != null && !compact) {
@@ -768,18 +784,25 @@ public final class RaceView {
             g2.draw(new Line2D.Double(p.getX() - 4, p.getY() + 4, p.getX() + 4, p.getY() - 4));
         }
 
-        /** The other players on the same map, as dots with a white edge. */
+        /** The other players on the same map, as see-through arrows with their number. */
         private void drawOthers(Graphics2D g2, AffineTransform onMap) {
-            g2.setStroke(new BasicStroke(2f));
-            for (int i = 0; i < others.size(); i++) {
-                Point2D p = onMap.transform(others.get(i), null);
-                double r = 6;
-                Ellipse2D dot = new Ellipse2D.Double(p.getX() - r, p.getY() - r, 2 * r, 2 * r);
-                g2.setColor(otherColors.get(i));
-                g2.fill(dot);
+            Composite before = g2.getComposite();
+            g2.setFont(Theme.font(Font.BOLD, 14));
+            for (OtherSkier other : others) {
+                Point2D p = onMap.transform(other.position(), null);
+                g2.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, OTHERS_ALPHA));
+                drawArrow(g2, p, other.heading() - cameraTurn, other.color(), 0.85);
+                // The number a bit clearer than the arrow, so it can be read.
+                g2.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, OTHERS_LABEL_ALPHA));
                 g2.setColor(Color.WHITE);
-                g2.draw(dot);
+                int labelX = (int) Math.round(p.getX()) + 11;
+                int labelY = (int) Math.round(p.getY()) - 9;
+                g2.drawString(other.label(), labelX - 1, labelY - 1);
+                g2.drawString(other.label(), labelX + 1, labelY + 1);
+                g2.setColor(other.color().darker());
+                g2.drawString(other.label(), labelX, labelY);
             }
+            g2.setComposite(before);
         }
 
         /** The tail fades out towards its oldest end. */
@@ -795,7 +818,7 @@ public final class RaceView {
             }
         }
 
-        private void drawArrow(Graphics2D g2, Point2D at, double heading) {
+        private void drawArrow(Graphics2D g2, Point2D at, double heading, Color color, double size) {
             Path2D arrow = new Path2D.Double();
             arrow.moveTo(0, -14);
             arrow.lineTo(9, 10);
@@ -804,11 +827,12 @@ public final class RaceView {
             arrow.closePath();
             AffineTransform place = AffineTransform.getTranslateInstance(at.getX(), at.getY());
             place.rotate(heading);
+            place.scale(size, size);
             var shape = place.createTransformedShape(arrow);
             g2.setStroke(new BasicStroke(2.5f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
             g2.setColor(Color.WHITE);
             g2.draw(shape);
-            g2.setColor(skierColor);
+            g2.setColor(color);
             g2.fill(shape);
         }
 
@@ -833,7 +857,9 @@ public final class RaceView {
             int x = 16;
             int y = 16;
             int w = 280;
-            int h = 58 + lines.size() * 20 + (status.erg().isEmpty() ? 34 : 4 + 20 * status.erg().split("\n").length);
+            boolean boost = !Double.isNaN(status.boostCharge());
+            int h = 58 + lines.size() * 20 + (status.erg().isEmpty() ? 34 : 4 + 20 * status.erg().split("\n").length)
+                    + (boost ? 38 : 0);
             g2.setColor(PANEL);
             g2.fillRoundRect(x, y, w, h, Theme.ARC, Theme.ARC);
             g2.setColor(Theme.BORDER);
@@ -848,6 +874,33 @@ public final class RaceView {
                 g2.drawString(lines.get(i), x + 14, y + 66 + i * 20);
             }
             drawEffort(g2, x + 14, y + 66 + lines.size() * 20, w - 28);
+            if (boost) {
+                drawBoost(g2, x + 14, y + 66 + lines.size() * 20 + 38, w - 28);
+            }
+        }
+
+        /** How far the boost has charged, as a bar; it shines while the boost is on. */
+        private void drawBoost(Graphics2D g2, int x, int y, int w) {
+            double charge = status.boostCharge();
+            String text = status.boosting() ? "BOOST!" : charge >= 1 ? "Boost redo – tryck A"
+                    : "Boost laddas " + (int) Math.floor(charge * 100) + " %";
+            g2.setFont(Theme.font(Font.BOLD, 14));
+            g2.setColor(status.boosting() || charge >= 1 ? BOOST : Theme.MUTED);
+            g2.drawString(text, x, y);
+            int barY = y + 7;
+            int barH = 10;
+            g2.setColor(new Color(225, 232, 240));
+            g2.fillRoundRect(x, barY, w, barH, barH, barH);
+            g2.setColor(BOOST);
+            if (status.boosting()) {
+                // Pulses while on.
+                int alpha = (int) (170 + 85 * Math.sin(System.nanoTime() / 8e7));
+                g2.setColor(new Color(BOOST.getRed(), BOOST.getGreen(), BOOST.getBlue(), alpha));
+                g2.fillRoundRect(x, barY, w, barH, barH, barH);
+            } else {
+                g2.setColor(charge >= 1 ? BOOST : new Color(160, 120, 220));
+                g2.fillRoundRect(x, barY, (int) Math.round(w * charge), barH, barH, barH);
+            }
         }
 
         /** How much of the skier's speed is used, as a bar from 0 to 100 %. */
