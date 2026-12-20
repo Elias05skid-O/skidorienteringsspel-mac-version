@@ -4,6 +4,7 @@ import com.skidorientering.models.RaceProgress;
 import com.skidorientering.models.RaceSetup;
 import com.skidorientering.models.Skier;
 import com.skidorientering.models.SkiingMode;
+import com.skidorientering.models.TrailAssist;
 import com.skidorientering.models.TrailFollower;
 import com.skidorientering.models.erg.ErgReading;
 import com.skidorientering.models.erg.ErgSettings;
@@ -81,6 +82,8 @@ public final class RaceController implements RaceInputListener {
     /** The controls taken so far, or null if the course could not be read from the map. */
     private RaceProgress progress;
     private TrailFollower follower;
+    /** Skiing freely, steering roughly along a trail follows it; null in the other modes. */
+    private TrailAssist trailAssist;
     /** The direction the skier skis along the trail, in the trail mode. */
     private double trailHeading;
     /** In the trail mode: true while the skier skis, false when stopped with the space bar. */
@@ -222,6 +225,14 @@ public final class RaceController implements RaceInputListener {
      * The free mode: the keys steer, relative to the screen, or the skier goes straight to where the player
      * clicked on the map and stops there.
      */
+    /** The direction steered, bent along the trail when steering roughly along one (see TrailAssist). */
+    private double[] alongTrail(MapPoint at, double dirX, double dirY) {
+        if (trailAssist == null || (dirX == 0 && dirY == 0)) {
+            return new double[] {dirX, dirY};
+        }
+        return trailAssist.direction(at, dirX, dirY);
+    }
+
     private double skiFreely(MapPoint at, TrailType trail, double seconds) {
         // The keys follow the screen, and the map may be turned: turn the direction onto the map.
         int keyX = input.getDirectionX();
@@ -242,6 +253,12 @@ public final class RaceController implements RaceInputListener {
         } else {
             dirX = 0;
             dirY = 0;
+        }
+        // Walking to a clicked point goes straight there; the keys get help to follow the trails.
+        if (clickTarget == null) {
+            double[] along = alongTrail(at, dirX, dirY);
+            dirX = along[0];
+            dirY = along[1];
         }
         double grade = gradeAt(at, dirX, dirY);
         if (started && !isFinished()) {
@@ -272,6 +289,9 @@ public final class RaceController implements RaceInputListener {
             double turn = view.getMapTurn();
             dirX = stickX * Math.cos(turn) - stickY * Math.sin(turn);
             dirY = stickX * Math.sin(turn) + stickY * Math.cos(turn);
+            double[] along = alongTrail(at, dirX, dirY);
+            dirX = along[0];
+            dirY = along[1];
         }
         double faceX = dirX != 0 || dirY != 0 ? dirX : Math.sin(skier.getHeading());
         double faceY = dirX != 0 || dirY != 0 ? dirY : -Math.cos(skier.getHeading());
@@ -538,6 +558,8 @@ public final class RaceController implements RaceInputListener {
         double heading = setup.layout() != null ? setup.layout().startHeading() : 0;
         MapPoint start = setup.start();
         follower = new TrailFollower(setup.trailGraph());
+        trailAssist = mode == SkiingMode.FREE && setup.trailGraph() != null && setup.trailGraph().edgeCount() > 0
+                ? new TrailAssist(setup.trailGraph(), setup.metersPerPixel()) : null;
         trailStop = TrailFollower.Stop.NONE;
         if (mode == SkiingMode.TRAILS) {
             TrailFollower.Step onTrail = follower.start(start, heading);
