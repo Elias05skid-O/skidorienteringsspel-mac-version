@@ -13,3 +13,6 @@ out/
 # Inkorgen för nya banor: bara beskrivningen sparas i git
 nya-banor/*
 !nya-banor/README.md
+
+# Hela Norges höjddata hålls bara lokalt: rutorna banorna behöver kopieras till src/main/resources/elevation/
+hojddata/DTM Norway_Mainland 3asec v2 by Sonny/
