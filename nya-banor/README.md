@@ -18,8 +18,10 @@ sortera dem. Säg sedan till Claude "lägg in de nya banorna".
 2. Flyttar kartorna till `src/main/resources/courses/<svenska|internationella>/<år>/<klass>/`
    och GPX-filen till `src/main/resources/courses/gpx/<år>/`.
 3. Kopierar höjddata från `hojddata/` om kartan ligger i ett nytt område.
-4. Kontrollerar att spelet kan läsa banan. Banor som inte går att läsa hamnar i
-   `olasbara-banor/` med en förklaring.
+4. Kontrollerar att spelet kan läsa banan. Går den inte att läsa läser Claude av
+   start, kontroller och mål från kartan och skriver in banan för hand (en
+   `.bana.txt`-fil bredvid kartan). Annars hamnar den i `olasbara-banor/` med en
+   förklaring.
 5. Exporterar banorna till webbversionen och skickar upp båda projekten till
    GitHub och Bitbucket, så att webbsidan uppdateras. Mac-appen byggs om om du vill.
 

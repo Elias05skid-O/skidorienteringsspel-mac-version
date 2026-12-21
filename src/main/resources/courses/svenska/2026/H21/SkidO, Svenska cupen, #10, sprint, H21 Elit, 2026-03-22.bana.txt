@@ -1,0 +1,21 @@
+# Banan inlagd för hand: spelet kan inte läsa den från kartan.
+# JSM sprint, Järpen 2026-03-22, H21 Elit.
+# Platser i pixlar i kartbilden (x åt höger, y nedåt). Kontrollerna i ordning;
+# en kontroll som tas två gånger står två gånger.
+kontrollradie 9
+målradie 11
+start 320.0 651.0
+kontroll 463.5 448.0   # 1
+kontroll 537.2 281.7   # 2
+kontroll 575.0 321.7   # 3
+kontroll 646.0 516.0   # 4
+kontroll 767.3 774.0   # 5
+kontroll 955.0 710.7   # 6
+kontroll 981.7 810.7   # 7
+kontroll 741.0 636.0   # 8
+kontroll 431.7 450.0   # 9
+kontroll 452.5 279.3   # 10
+kontroll 339.3 315.0   # 11
+kontroll 206.7 520.0   # 12
+kontroll 280.0 579.3   # 13
+mål 261.0 653.3

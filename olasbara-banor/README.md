@@ -6,16 +6,13 @@ och mål), oftast för att banan går utanför kartbilden. De är flyttade hit f
 
 - `svenska/2026/D21/SkidO, Svenska cupen, #1, lång, D21 Elit, 2026-11-28` – benen
   går utanför kartan och spelet kan inte följa dem.
-- `svenska/2026/H21/SkidO, Svenska cupen, #9, lång, H21 Elit, 2026-03-21` och
-  `svenska/2026/D21/SkidO, Svenska cupen, #9, lång, D21 Elit, 2026-03-21` (SM
-  lång, Järpen) – 34–36 kontroller med många ben som korsar varandra och
-  kontroller som tas två gånger. Spelet hittar inte alla ben (H21) eller ingen
-  starttriangel (D21). Höjddatan för området (`N63E013`) ligger redan i spelet.
-- `svenska/2026/H21/SkidO, Svenska cupen, #10, sprint, H21 Elit, 2026-03-22` och
-  `svenska/2026/D21/SkidO, Svenska cupen, #10, sprint, D21 Elit, 2026-03-22`
-  (JSM sprint, Järpen) – liten kartbild med tunna, bleka banlinjer. Spelet
-  räknar i flera minuter utan att hitta banan.
 
 Vill du prova en karta igen: flytta tillbaka den till samma mapp under
 `src/main/resources/courses/`. Spelet kontrollerar den då automatiskt när det
 startar, och visar den bara om banan går att läsa.
+
+Går banan inte att läsa alls kan den skrivas in för hand: en textfil bredvid
+kartan med samma namn och `.bana.txt` i stället för `.png`, med start,
+kontroller i ordning och mål i kartbildens pixlar. Se
+`com.skidorientering.models.HandCourse` och SM-banorna från Järpen 2026 som
+exempel.

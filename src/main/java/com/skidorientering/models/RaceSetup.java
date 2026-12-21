@@ -108,6 +108,9 @@ public record RaceSetup(CourseInfo course, BufferedImage map, TerrainMap terrain
      */
     public static boolean canReadCourse(CourseInfo course) throws IOException {
         CourseCatalog.MapImage map = CourseCatalog.loadMap(course);
+        if (HandCourse.load(course, map).isPresent()) {
+            return true;
+        }
         List<MapPoint> track = List.of();
         Optional<GpxTrack> gpx = readOrWarn(() -> CourseCatalog.loadTrack(course));
         if (map.geo() != null && gpx.isPresent()) {
@@ -159,7 +162,12 @@ public record RaceSetup(CourseInfo course, BufferedImage map, TerrainMap terrain
         CompletableFuture<TrailLines> trailLines = CompletableFuture.supplyAsync(
                 () -> TrailLines.fromImage(map), WORKERS);
         CompletableFuture<TrailGraph> trailGraph = trailLines.thenApplyAsync(TrailGraph::fromLines, WORKERS);
+        // A course entered by hand is used as it is; the map is only read when there is none.
+        Optional<CourseLayout> byHand = HandCourse.load(course, loaded);
         CompletableFuture<Object> courseRead = CompletableFuture.supplyAsync(() -> {
+            if (byHand.isPresent()) {
+                return byHand.get();
+            }
             try {
                 return CourseReader.read(map, trackOnMap);
             } catch (CourseNotFoundException e) {

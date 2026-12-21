@@ -593,8 +593,11 @@ public final class CourseCatalog {
      * A map image as the game uses it, and where it lies on the earth.
      * @param image the image: without a header bar, possibly made smaller and cut to the course
      * @param geo where the image lies, or null if the course has no KMZ file or it could not be read
+     * @param scaledWidth the width the whole map image had after it was made smaller, before it was cut
+     * @param left how many pixels were cut away on the left, after the image was made smaller
+     * @param top how many pixels were cut away at the top, after the image was made smaller
      */
-    public record MapImage(BufferedImage image, GeoReference geo) {
+    public record MapImage(BufferedImage image, GeoReference geo, int scaledWidth, int left, int top) {
     }
 
     /**
@@ -624,7 +627,7 @@ public final class CourseCatalog {
             if (geo != null) {
                 geo = geo.transformed(entry.scaledWidth() / geo.imageWidth(), entry.left(), entry.top());
             }
-            return new MapImage(entry.image(), geo);
+            return new MapImage(entry.image(), geo, entry.scaledWidth(), entry.left(), entry.top());
         }
         BufferedImage original;
         try (InputStream in = open(course.imageResource())) {
@@ -655,7 +658,7 @@ public final class CourseCatalog {
             geo = geo.transformed(scale * original.getWidth() / geo.imageWidth(), keep.x, keep.y);
         }
         MapCache.write(course.imageResource(), new MapCache.Entry(shown, image.getWidth(), keep.x, keep.y));
-        return new MapImage(shown, geo);
+        return new MapImage(shown, geo, image.getWidth(), keep.x, keep.y);
     }
 
     /**
