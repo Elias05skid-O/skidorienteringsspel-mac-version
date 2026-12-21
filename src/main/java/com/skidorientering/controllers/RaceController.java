@@ -71,6 +71,8 @@ public final class RaceController implements RaceInputListener {
     static final double BOOST_FACTOR = 1.5;
     /** Everyone skis this much faster than the course's speeds say (10 %, then 3 % and then 5 % more), as in the web game. */
     static final double SPEED_FACTOR = 1.133 * 1.05;
+    /** Sprints go this much faster still (5 %), as in the web game (SPRINT_SPEED in race.js). */
+    static final double SPRINT_SPEED = 1.05;
 
     private final RaceSetup setup;
     private final SkiingMode mode;
@@ -484,7 +486,12 @@ public final class RaceController implements RaceInputListener {
 
     private double speed(TrailType trail, double grade) {
         return setup.speeds().speedKmh(trail, Double.isNaN(grade) ? 0 : grade) * SPEED_FACTOR * mode.getSpeedFactor()
-                * effort / (double) NORMAL_EFFORT;
+                * distanceFactor() * effort / (double) NORMAL_EFFORT;
+    }
+
+    /** Sprints go {@link #SPRINT_SPEED} faster, in every mode, as in the web game. */
+    private double distanceFactor() {
+        return setup.course() != null && "Sprint".equals(setup.course().distanceDisplayName()) ? SPRINT_SPEED : 1;
     }
 
     /** The slope in the given direction, or the way the skier faces when not steering. */
