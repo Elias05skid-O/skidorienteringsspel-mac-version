@@ -32,3 +32,4 @@ Bitbucket utom den här texten.
 #5 = 2026-01-31
 #6 = 2026-01-31
 sprinten i sundsvall 2026-02-14
+Sjusjørennet 2025: sprint 2025-12-13 (antaget), mellom 2025-12-14 (Livelox)

@@ -30,7 +30,7 @@ import java.util.stream.IntStream;
 public final class CourseReader {
     /** Smaller circles are the loops in the control numbers, such as 6, 8 and 9. */
     static final int MIN_RADIUS = 8;
-    static final int MAX_RADIUS = 40;
+    static final int MAX_RADIUS = 64;
     private static final int HOUGH_ANGLES = 64;
     /** A circle center needs votes from at least this share of the angles. */
     private static final double MIN_VOTE_SHARE = 0.5;
