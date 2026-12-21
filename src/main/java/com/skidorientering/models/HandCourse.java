@@ -34,7 +34,8 @@ import java.util.Optional;
  *
  * The controls come in the order they are taken; a control taken twice is written twice. Text after a
  * {@code #} is left out. {@code målradie} may be left out: the finish is then a little larger than a
- * control.
+ * control. A line {@code kartbyte} after a control says that the map is exchanged there: the course is
+ * printed on several maps, and the game shows one part at a time (see {@link #mapExchanges}).
  */
 public final class HandCourse {
     /** The end of the file name, in place of {@code .png}. */
@@ -53,21 +54,57 @@ public final class HandCourse {
      * @throws IOException if the file could not be read or is wrong
      */
     public static Optional<CourseLayout> load(CourseInfo course, CourseCatalog.MapImage map) throws IOException {
+        Optional<List<String>> lines = readLines(course);
+        if (lines.isEmpty()) {
+            return Optional.empty();
+        }
+        String image = course.imageResource();
+        double scale = map.scaledWidth() / (double) imageWidth(HandCourse.class.getClassLoader(), image);
+        return Optional.of(parse(lines.get(), scale, map.left(), map.top(), resourceOf(image)));
+    }
+
+    /**
+     * Where the map is exchanged, for a course printed on several maps: the indexes of the controls (0 = the
+     * first) after which a {@code kartbyte} line stands.
+     * @param course the course
+     * @return the indexes in order; empty if there is no course file or no exchange
+     * @throws IOException if the file could not be read
+     */
+    public static List<Integer> mapExchanges(CourseInfo course) throws IOException {
+        return exchanges(readLines(course).orElse(List.of()));
+    }
+
+    static List<Integer> exchanges(List<String> lines) {
+        List<Integer> exchanges = new ArrayList<>();
+        int controls = 0;
+        for (String raw : lines) {
+            int comment = raw.indexOf('#');
+            String line = (comment >= 0 ? raw.substring(0, comment) : raw).strip().toLowerCase(Locale.ROOT);
+            if (line.startsWith("kontroll ")) {
+                controls++;
+            } else if (line.equals("kartbyte") && controls > 0) {
+                exchanges.add(controls - 1);
+            }
+        }
+        return exchanges;
+    }
+
+    private static String resourceOf(String image) {
+        return image.substring(0, image.length() - 4) + SUFFIX;
+    }
+
+    /** The lines of the course file of a map, or empty if it has none. */
+    private static Optional<List<String>> readLines(CourseInfo course) throws IOException {
         String image = course.imageResource();
         if (!image.toLowerCase(Locale.ROOT).endsWith(".png")) {
             return Optional.empty();
         }
-        String resource = image.substring(0, image.length() - 4) + SUFFIX;
-        ClassLoader loader = HandCourse.class.getClassLoader();
-        List<String> lines;
-        try (InputStream in = loader.getResourceAsStream(resource)) {
+        try (InputStream in = HandCourse.class.getClassLoader().getResourceAsStream(resourceOf(image))) {
             if (in == null) {
                 return Optional.empty();
             }
-            lines = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8)).lines().toList();
+            return Optional.of(new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8)).lines().toList());
         }
-        double scale = map.scaledWidth() / (double) imageWidth(loader, image);
-        return Optional.of(parse(lines, scale, map.left(), map.top(), resource));
     }
 
     /**
@@ -100,6 +137,7 @@ public final class HandCourse {
                     case "start" -> start = point(parts, scale, left, top);
                     case "kontroll" -> controls.add(point(parts, scale, left, top));
                     case "mål" -> finish = point(parts, scale, left, top);
+                    case "kartbyte" -> { }
                     default -> throw new IOException("okänt ord " + parts[0]);
                 }
             } catch (IOException | RuntimeException e) {

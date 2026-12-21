@@ -1,7 +1,7 @@
 # Banan inlagd för hand: spelet kan inte läsa den från kartan.
 # SM lång, Järpen 2026-03-21, D21 Elit. Kartbyte vid 6 och 14 (start).
 # Platser i pixlar i kartbilden (x åt höger, y nedåt). Kontrollerna i ordning;
-# en kontroll som tas två gånger står två gånger.
+# en kontroll som tas två gånger står två gånger. kartbyte = kartan byts efter kontrollen.
 kontrollradie 28
 målradie 33.5
 start 1444.0 1225.0
@@ -11,6 +11,7 @@ kontroll 1796.7 1339.7   # 3
 kontroll 1685.8 1266.8   # 4
 kontroll 1607.5 1205.3   # 5
 kontroll 2190.0 684.7   # 6
+kartbyte
 kontroll 2190.0 684.7   # 7
 kontroll 2276.0 723.7   # 8
 kontroll 2447.0 1514.7   # 9
@@ -19,6 +20,7 @@ kontroll 2074.7 966.7   # 11
 kontroll 1775.7 908.0   # 12
 kontroll 1321.3 1124.7   # 13
 kontroll 1444.0 1225.0   # 14
+kartbyte
 kontroll 1626.0 1346.7   # 15
 kontroll 1921.8 1326.8   # 16
 kontroll 1996.0 760.7   # 17

@@ -8,12 +8,17 @@ public final class MapColors {
     private MapColors() {
     }
 
-    /** The dark green ski trails. Light green vegetation areas are not included. */
+    /**
+     * The dark green ski trails, and the bright, pure green some maps draw them in (as the JSM sprint in Järpen
+     * 2026). Light green vegetation areas are not included: they have much more red and blue.
+     */
     static boolean isTrail(int rgb) {
         int r = rgb >> 16 & 0xff;
         int g = rgb >> 8 & 0xff;
         int b = rgb & 0xff;
-        return g > r + 30 && g > b + 10 && r < 140 && g < 190;
+        boolean dark = g > r + 30 && g > b + 10 && r < 140 && g < 190;
+        boolean bright = g >= 190 && r < 60 && b < 90;
+        return dark || bright;
     }
 
     /**

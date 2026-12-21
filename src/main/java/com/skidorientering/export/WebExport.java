@@ -3,6 +3,8 @@ package com.skidorientering.export;
 import com.skidorientering.models.CompetitionCategory;
 import com.skidorientering.models.CompetitionEvent;
 import com.skidorientering.models.CourseCatalog;
+import com.skidorientering.models.HandCourse;
+import com.skidorientering.models.mapanalysis.CourseEraser;
 import com.skidorientering.models.CourseInfo;
 import com.skidorientering.models.MapDetail;
 import com.skidorientering.models.RaceProgress;
@@ -101,15 +103,19 @@ public final class WebExport {
             ids.put(course, id);
             Path folder = courses.resolve(id);
             Files.createDirectories(folder);
-            writePng(opaque(setup.map()), folder.resolve("map.png"));
+            // A course printed on several maps: the map without the print, and the game draws one part at a time.
+            List<Integer> exchanges = HandCourse.mapExchanges(course);
+            boolean erase = !exchanges.isEmpty();
+            writePng(opaque(erase ? CourseEraser.erase(setup.map()) : setup.map()), folder.resolve("map.png"));
             writeJpeg(preview(setup.map()), folder.resolve("preview.jpg"));
             writePng(trails(setup), folder.resolve("trails.png"));
             Optional<MapDetail> detail = CourseCatalog.loadDetail(course);
             Files.deleteIfExists(folder.resolve(DETAIL_FILE));
             if (detail.isPresent()) {
-                writeJpeg(detail.get().image(), folder.resolve(DETAIL_FILE), DETAIL_QUALITY);
+                BufferedImage sharp = detail.get().image();
+                writeJpeg(erase ? CourseEraser.erase(sharp) : sharp, folder.resolve(DETAIL_FILE), DETAIL_QUALITY);
             }
-            Files.writeString(folder.resolve("course.json"), courseJson(course, id, setup, detail),
+            Files.writeString(folder.resolve("course.json"), courseJson(course, id, setup, detail, exchanges),
                     StandardCharsets.UTF_8);
             System.out.printf(Locale.ROOT, "%s → %s (%.1f s)%n", course.displayName(), id,
                     (System.nanoTime() - started) / 1e9);
@@ -189,7 +195,7 @@ public final class WebExport {
     // ---------------------------------------------------------------- one course
 
     private static String courseJson(CourseInfo course, String id, RaceSetup setup,
-                                     Optional<MapDetail> detail) {
+                                     Optional<MapDetail> detail, List<Integer> exchanges) {
         CourseLayout layout = setup.layout();
         SkiSpeedModel speeds = setup.speeds();
         Json json = new Json();
@@ -214,6 +220,7 @@ public final class WebExport {
         json.key("controlRadius").value(Json.number(layout.controlRadius()));
         json.key("finishRadius").value(Json.number(layout.finishRadius()));
         json.key("joinedLegs").array(layout.joinedLegs().stream().sorted().map(String::valueOf).toList());
+        json.key("mapExchanges").array(exchanges.stream().map(String::valueOf).toList());
         json.close('}');
 
         json.key("speeds").open('{');
