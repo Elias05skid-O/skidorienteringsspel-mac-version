@@ -55,6 +55,19 @@ Spelet klarar sig själv med det mesta:
 - Höjddata: ligger kartan i ett nytt område, kopiera rutan som täcker den från
   `hojddata/` till `src/main/resources/elevation/`, se README där.
 
+## Bara en karta (Förberedelser Lillehammer VM)
+
+En karta utan egen bana: filen `<kartans namn>.bana.txt` har raden `bara karta`
+(och en start, en kontroll och ett mål vid arenan, för att filen ska gå att
+läsa). Webbversionen visar då Sprint, Medeldistans och Långdistans i banvalet
+och lägger en ny bana på spårsystemet varje gång.
+
+Går spåren inte att läsa bra ur kartbilden kan en *spårbild* ligga bredvid,
+`<kartans namn>.spar.png`: lika stor som kartbilden, bara spåren i grönt på
+vitt, bredspår tjocka (6 px) och smalspår smala (3 px). Spelet läser då
+spåren från den. Lillehammerkartans spårbild och KMZ-fil är gjorda från
+OCAD-filen, se `tools/ocad/README.md`.
+
 ## Namnen
 
 Spelet förstår två sorters namn:

@@ -74,6 +74,18 @@ public final class HandCourse {
         return exchanges(readLines(course).orElse(List.of()));
     }
 
+    /**
+     * @param course a course
+     * @return true when its course file says {@code bara karta}: only the map is wanted, with no course of its
+     *     own (the web game lays new courses on it)
+     * @throws IOException if the file could not be read
+     */
+    public static boolean mapOnly(CourseInfo course) throws IOException {
+        return readLines(course).orElse(List.of()).stream()
+                .map(raw -> (raw.indexOf('#') >= 0 ? raw.substring(0, raw.indexOf('#')) : raw).strip())
+                .anyMatch(line -> line.equalsIgnoreCase("bara karta"));
+    }
+
     static List<Integer> exchanges(List<String> lines) {
         List<Integer> exchanges = new ArrayList<>();
         int controls = 0;
@@ -138,6 +150,7 @@ public final class HandCourse {
                     case "kontroll" -> controls.add(point(parts, scale, left, top));
                     case "mål" -> finish = point(parts, scale, left, top);
                     case "kartbyte" -> { }
+                    case "bara" -> { }
                     default -> throw new IOException("okänt ord " + parts[0]);
                 }
             } catch (IOException | RuntimeException e) {

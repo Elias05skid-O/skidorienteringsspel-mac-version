@@ -1,0 +1,10 @@
+# Förberedelser Lillehammer VM: bara kartan över spårsystemet runt Birkebeineren skistadion (VM 2027).
+# Kartan kommer från OCAD-filen Lillehammer27 (skala 1:15000, UTM 32N); bilden är renderad i 1,25 m per pixel.
+# Ingen riktig bana: spelet lägger en ny sprint, medeldistans eller långdistans varje gång (se webbversionens
+# dailyCourse.js). Start och mål vid stadion; kontrollen behövs bara för att filen ska kunna läsas.
+bara karta
+kontrollradie 12
+målradie 16
+start 1062 1000
+kontroll 1240 1080
+mål 962 966

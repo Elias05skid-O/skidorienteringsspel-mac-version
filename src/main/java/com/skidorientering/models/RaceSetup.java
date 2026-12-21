@@ -159,8 +159,10 @@ public record RaceSetup(CourseInfo course, BufferedImage map, TerrainMap terrain
                 : List.of();
 
         // The trails and the course are found in the map at the same time as the speeds are worked out.
+        // A map with a trail picture (made from its OCAD file) has its trails read from that picture instead.
+        BufferedImage trailSource = CourseCatalog.loadTrailPicture(course, loaded).orElse(map);
         CompletableFuture<TrailLines> trailLines = CompletableFuture.supplyAsync(
-                () -> TrailLines.fromImage(map), WORKERS);
+                () -> TrailLines.fromImage(trailSource), WORKERS);
         CompletableFuture<TrailGraph> trailGraph = trailLines.thenApplyAsync(TrailGraph::fromLines, WORKERS);
         // A course entered by hand is used as it is; the map is only read when there is none.
         Optional<CourseLayout> byHand = HandCourse.load(course, loaded);
@@ -174,7 +176,7 @@ public record RaceSetup(CourseInfo course, BufferedImage map, TerrainMap terrain
                 return e;
             }
         }, WORKERS);
-        TerrainMap terrain = TerrainMap.analyse(map);
+        TerrainMap terrain = TerrainMap.analyse(trailSource);
 
         SkiSpeedModel speeds = SkiSpeedModel.standard(course.distance());
         ElevationModel elevation = null;

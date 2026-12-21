@@ -5,6 +5,7 @@ import com.skidorientering.models.gps.GpxTrack;
 import com.skidorientering.models.gps.GeoReference;
 import com.skidorientering.models.mapanalysis.MapColors;
 
+import java.awt.Color;
 import java.awt.Graphics2D;
 import java.awt.Rectangle;
 import java.awt.RenderingHints;
@@ -57,6 +58,8 @@ public final class CourseCatalog {
     /** The classes shown first, in this order. Other classes are sorted alphabetically after them. */
     private static final List<String> PREFERRED_CLASS_ORDER = List.of("H21", "D21");
     private static final String ROOT = "courses";
+    /** The end of the name of a map's trail picture, see {@link #loadTrailPicture}. */
+    static final String TRAIL_PICTURE_SUFFIX = ".spar.png";
     /** Maps are halved in size while a pixel would still be at most this many meters. */
     private static final double FINEST_METERS_PER_PIXEL = 1.1;
     /** The scale used when the map has no KMZ file. Livelox exports are usually close to this. */
@@ -396,7 +399,8 @@ public final class CourseCatalog {
      */
     static Optional<CourseInfo> parse(CompetitionCategory category, String className, String fileName,
                                       String resource, String geoResource) {
-        if (!fileName.toLowerCase(Locale.ROOT).endsWith(".png")) {
+        String lower = fileName.toLowerCase(Locale.ROOT);
+        if (!lower.endsWith(".png") || lower.endsWith(TRAIL_PICTURE_SUFFIX)) {
             return Optional.empty();
         }
         String base = fileName.substring(0, fileName.length() - ".png".length()).trim();
@@ -598,6 +602,44 @@ public final class CourseCatalog {
      * @param top how many pixels were cut away at the top, after the image was made smaller
      */
     public record MapImage(BufferedImage image, GeoReference geo, int scaledWidth, int left, int top) {
+    }
+
+    /**
+     * Reads the trail picture of a map, if it has one: a file next to the map image with the same name ending in
+     * {@code .spar.png}, as large as the map image, with only the trails drawn in green on white, wide trails
+     * thick and narrow ones thin. It is made from the map's source file (such as an OCAD file) when the trails
+     * cannot be read well enough from the map image itself; the game then reads the trails from it instead.
+     * @param course the course
+     * @param map the map image as the game uses it, see {@link #loadMap}
+     * @return the trail picture made as small and cut as the map image, or empty if the map has none
+     * @throws IOException if the picture is there but could not be read
+     */
+    public static Optional<BufferedImage> loadTrailPicture(CourseInfo course, MapImage map) throws IOException {
+        String image = course.imageResource();
+        String resource = image.substring(0, image.lastIndexOf('.')) + TRAIL_PICTURE_SUFFIX;
+        InputStream in = CourseCatalog.class.getClassLoader().getResourceAsStream(resource);
+        if (in == null) {
+            return Optional.empty();
+        }
+        BufferedImage picture;
+        try (in) {
+            picture = ImageIO.read(in);
+        }
+        if (picture == null) {
+            throw new IOException("Kan inte läsa spårbilden " + resource);
+        }
+        int width = map.scaledWidth();
+        int height = (int) Math.round(picture.getHeight() * (double) width / picture.getWidth());
+        BufferedImage scaled = new BufferedImage(map.image().getWidth(), map.image().getHeight(),
+                BufferedImage.TYPE_INT_RGB);
+        Graphics2D g = scaled.createGraphics();
+        g.setColor(Color.WHITE);
+        g.fillRect(0, 0, scaled.getWidth(), scaled.getHeight());
+        g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+        g.drawImage(picture, -map.left(), -map.top(), width - map.left(), height - map.top(), 0, 0,
+                picture.getWidth(), picture.getHeight(), null);
+        g.dispose();
+        return Optional.of(scaled);
     }
 
     /**

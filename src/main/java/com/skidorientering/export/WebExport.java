@@ -157,6 +157,9 @@ public final class WebExport {
                             json.key("roundAndDate").value(Json.string(course.roundAndDateDisplayName()));
                             json.key("name").value(Json.string(course.displayName()));
                             json.key("date").value(Json.string(course.dateDisplayName()));
+                            if (mapOnly(course)) {
+                                json.key("mapOnly").value("true");
+                            }
                             json.close('}');
                         }
                         json.close(']');
@@ -359,6 +362,15 @@ public final class WebExport {
     // ---------------------------------------------------------------- names and files
 
     /** A name for the course's folder, such as "svenska-2026-h21-sprint-2026-11-29". */
+    /** A map with no course of its own, for courses the web game lays (bara karta in its course file). */
+    private static boolean mapOnly(CourseInfo course) {
+        try {
+            return HandCourse.mapOnly(course);
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
     private static String uniqueId(CourseInfo course, Map<CourseInfo, String> taken) {
         String base = slug(course.event().category().getFolderName() + "-" + course.date().getYear() + "-"
                 + course.className() + "-" + course.distance() + "-" + course.date());

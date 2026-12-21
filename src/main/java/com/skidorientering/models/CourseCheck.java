@@ -35,6 +35,14 @@ public final class CourseCheck {
     private CourseCheck() {
     }
 
+    private static boolean mapOnly(CourseInfo course) {
+        try {
+            return HandCourse.mapOnly(course);
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
     /**
      * @param catalog all courses
      * @param progress told how many courses have been checked, and how many there are
@@ -56,6 +64,10 @@ public final class CourseCheck {
         for (int i = 0; i < courses.size(); i++) {
             progress.accept(i, courses.size());
             CourseInfo course = courses.get(i);
+            // A map with no course of its own is only for the web game, which lays new courses on it.
+            if (mapOnly(course)) {
+                continue;
+            }
             String key = course.imageResource();
             String files = reader + "/" + fingerprint(Arrays.asList(
                     course.imageResource(), course.geoResource(), course.gpxResource()));
