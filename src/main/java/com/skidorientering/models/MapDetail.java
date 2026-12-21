@@ -9,18 +9,25 @@ import java.awt.image.BufferedImage;
  * finer original where there is one, and otherwise enlarged with a sharp filter (Lanczos), so lines and
  * text keep sharp edges instead of blurring when the map is zoomed in.
  *
+ * <p>A poor map, one with no finer original, is always made better: it is enlarged more ({@link
+ * #MAX_ENLARGED_SCALE}), and each enlarged pixel then gets the nearest of the original's own colours around it
+ * ({@link #snap}). A map is made of flat areas of a few colours, so the edges come out clean where they lie
+ * smoothly between the old pixels, instead of a blur of mixed colours.</p>
+ *
  * @param image the sharper image
  * @param scale how many of its pixels there are on each pixel of the game's map image, for example 2
  */
 public record MapDetail(BufferedImage image, double scale) {
     /** The sharper copy has at most this many pixels on each pixel of the game's map image. */
     public static final double MAX_SCALE = 2;
+    /** ...or this many for a map with no finer original, which needs it more. */
+    public static final double MAX_ENLARGED_SCALE = 3;
+    /** A map whose original has fewer than this many pixels on each game pixel counts as having no finer one. */
+    static final double FINE_ORIGINAL = 1.5;
     /** ...and at most this many pixels in all, so it fits in a phone's memory. */
     public static final long MAX_PIXELS = 14_000_000L;
     /** Below this scale a sharper copy is not worth it. */
     static final double MIN_SCALE = 1.25;
-    /** How strongly edges are sharpened after enlarging, as a share of the difference to a blurred copy. */
-    private static final float SHARPEN = 0.5f;
     /** The Lanczos filter's reach, in source pixels. */
     private static final int LOBES = 3;
 
@@ -36,7 +43,8 @@ public record MapDetail(BufferedImage image, double scale) {
      */
     public static MapDetail of(BufferedImage original, double originalScale, int left, int top, int width,
                                int height) {
-        double scale = Math.min(MAX_SCALE, Math.sqrt((double) MAX_PIXELS / ((double) width * height)));
+        double most = originalScale < FINE_ORIGINAL ? MAX_ENLARGED_SCALE : MAX_SCALE;
+        double scale = Math.min(most, Math.sqrt((double) MAX_PIXELS / ((double) width * height)));
         if (scale < MIN_SCALE) {
             return null;
         }
@@ -50,7 +58,7 @@ public record MapDetail(BufferedImage image, double scale) {
         double srcH = height * originalScale;
         BufferedImage image = resample(original, srcX, srcY, srcW, srcH, outW, outH);
         if (scale > originalScale * 1.05) {
-            sharpen(image);
+            snap(image, original, srcX, srcY, srcW, srcH);
         }
         return new MapDetail(image, scale);
     }
@@ -154,36 +162,56 @@ public record MapDetail(BufferedImage image, double scale) {
         return LOBES * Math.sin(px) * Math.sin(px / LOBES) / (px * px);
     }
 
-    /** Unsharp mask: adds a share of the difference between the image and a slightly blurred copy. */
-    private static void sharpen(BufferedImage image) {
+    /**
+     * Gives each pixel of an enlarged image the one of the four original pixels around it whose colour is
+     * nearest its own: clean edges between a map's flat colours, where the smooth enlargement puts them.
+     */
+    static void snap(BufferedImage image, BufferedImage original, double sx, double sy, double sw, double sh) {
         int w = image.getWidth();
         int h = image.getHeight();
+        int ow = original.getWidth();
+        int oh = original.getHeight();
+        int[] src = original.getRGB(0, 0, ow, oh, null, 0, ow);
         int[] p = image.getRGB(0, 0, w, h, null, 0, w);
-        int[] out = new int[p.length];
+        double stepX = sw / w;
+        double stepY = sh / h;
         for (int y = 0; y < h; y++) {
+            double v = sy + (y + 0.5) * stepY - 0.5;
+            int y0 = Math.max(0, Math.min(oh - 1, (int) Math.floor(v)));
+            int y1 = Math.min(oh - 1, y0 + 1);
             for (int x = 0; x < w; x++) {
-                float[] blur = new float[3];
-                float total = 0;
-                for (int dy = -1; dy <= 1; dy++) {
-                    for (int dx = -1; dx <= 1; dx++) {
-                        int nx = Math.max(0, Math.min(w - 1, x + dx));
-                        int ny = Math.max(0, Math.min(h - 1, y + dy));
-                        float weight = (dx == 0 ? 2 : 1) * (dy == 0 ? 2 : 1);
-                        int q = p[ny * w + nx];
-                        blur[0] += weight * (q >> 16 & 0xff);
-                        blur[1] += weight * (q >> 8 & 0xff);
-                        blur[2] += weight * (q & 0xff);
-                        total += weight;
-                    }
+                double u = sx + (x + 0.5) * stepX - 0.5;
+                int x0 = Math.max(0, Math.min(ow - 1, (int) Math.floor(u)));
+                int x1 = Math.min(ow - 1, x0 + 1);
+                int a = src[y0 * ow + x0];
+                int b = src[y0 * ow + x1];
+                int c = src[y1 * ow + x0];
+                int d = src[y1 * ow + x1];
+                if (a == b && a == c && a == d) {
+                    p[y * w + x] = 0xff000000 | a;
+                    continue;
                 }
                 int q = p[y * w + x];
-                int r = clamp((q >> 16 & 0xff) + SHARPEN * ((q >> 16 & 0xff) - blur[0] / total));
-                int g = clamp((q >> 8 & 0xff) + SHARPEN * ((q >> 8 & 0xff) - blur[1] / total));
-                int b = clamp((q & 0xff) + SHARPEN * ((q & 0xff) - blur[2] / total));
-                out[y * w + x] = 0xff000000 | r << 16 | g << 8 | b;
+                int best = a;
+                int bestDistance = distance(q, a);
+                for (int candidate : new int[] {b, c, d}) {
+                    int dd = distance(q, candidate);
+                    if (dd < bestDistance) {
+                        bestDistance = dd;
+                        best = candidate;
+                    }
+                }
+                p[y * w + x] = 0xff000000 | best;
             }
         }
-        image.setRGB(0, 0, w, h, out, 0, w);
+        image.setRGB(0, 0, w, h, p, 0, w);
+    }
+
+    private static int distance(int p, int q) {
+        int r = (p >> 16 & 0xff) - (q >> 16 & 0xff);
+        int g = (p >> 8 & 0xff) - (q >> 8 & 0xff);
+        int b = (p & 0xff) - (q & 0xff);
+        return r * r + g * g + b * b;
     }
 
     private static int clamp(float v) {
