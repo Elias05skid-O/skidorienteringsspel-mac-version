@@ -33,3 +33,4 @@ Bitbucket utom den här texten.
 #6 = 2026-01-31
 sprinten i sundsvall 2026-02-14
 Sjusjørennet 2025: sprint 2025-12-13 (antaget), mellom 2025-12-14 (Livelox)
+Sjusjøen Ski-O-helg 2026: sprint 2026-12-19 (lördag), mellom 2026-12-20 (söndag) enligt Kondis
