@@ -2,7 +2,9 @@
 
 Ett skidorienteringsspel på riktiga tävlingskartor. Du styr en åkare på kartan,
 och farten följer spåren: snabbast på breda spår, långsammare på smala och
-långsammast utanför spåren. Finns en GPX-fil från loppet används din riktiga
+långsammast utanför spåren. Det gröna rutnätet (stora preparerade områden, som
+vid stadion och målet i Falun) känns igen (`SkiAreas.java`) och går lika fort
+som ett brett spår när man genar; i Följ spåren läses det som förut. Finns en GPX-fil från loppet används din riktiga
 fart. Uppför går det långsammare och utför fortare, med höjden från en
 terrängmodell över hela Sverige (se `src/main/resources/elevation/README.md`).
 

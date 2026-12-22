@@ -9,6 +9,9 @@ import java.awt.image.BufferedImage;
  * the kind. A point counts as on a trail if a trail line is within {@value #ON_TRAIL_RADIUS} pixels, so the
  * skier does not fall off where the purple course lines are drawn over a trail or in the gaps of a dashed
  * trail.</p>
+ *
+ * <p>It also knows the open ski areas, the green grid ({@link SkiAreas}): skiing freely they are as fast as a wide
+ * trail ({@link #freeSkiingAt}).</p>
  */
 public final class TerrainMap {
     /** How far from a green line the skier can be and still be on the trail, in pixels. */
@@ -24,11 +27,14 @@ public final class TerrainMap {
     private final int width;
     private final int height;
     private final TrailType[] types;
+    /** Where the map has open ski area (the green grid), see {@link SkiAreas}. */
+    private final boolean[] openArea;
 
-    private TerrainMap(int width, int height, TrailType[] types) {
+    private TerrainMap(int width, int height, TrailType[] types, boolean[] openArea) {
         this.width = width;
         this.height = height;
         this.types = types;
+        this.openArea = openArea;
     }
 
     /**
@@ -55,7 +61,7 @@ public final class TerrainMap {
                 types[i] = TrailType.NONE;
             }
         }
-        return new TerrainMap(trails.width, trails.height, types);
+        return new TerrainMap(trails.width, trails.height, types, SkiAreas.find(trails));
     }
 
     /**
@@ -70,6 +76,29 @@ public final class TerrainMap {
             return TrailType.NONE;
         }
         return types[iy * width + ix];
+    }
+
+    /**
+     * @param x pixels from the left edge
+     * @param y pixels from the top edge
+     * @return true in an open ski area (the green grid), where one skis as fast as on a wide trail when cutting
+     *     across; false outside the map
+     */
+    public boolean isOpenSkiArea(double x, double y) {
+        int ix = (int) Math.round(x);
+        int iy = (int) Math.round(y);
+        return ix >= 0 && iy >= 0 && ix < width && iy < height && openArea[iy * width + ix];
+    }
+
+    /**
+     * The ground when skiing freely (cutting across): as {@link #trailAt}, but a wide trail in an open ski area.
+     * Following the trails reads {@link #trailAt}, so the grid is skied there as before.
+     * @param x pixels from the left edge
+     * @param y pixels from the top edge
+     * @return the kind of ground at the point
+     */
+    public TrailType freeSkiingAt(double x, double y) {
+        return isOpenSkiArea(x, y) ? TrailType.WIDE : trailAt(x, y);
     }
 
     /**

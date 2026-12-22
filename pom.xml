@@ -8,7 +8,7 @@
     <artifactId>skidorienteringsspelet</artifactId>
     <!-- Spelets version. Höj den inför varje ny version du skickar ut, till exempel 1.0.1 eller 1.1.0
          (bara siffror och punkter). Spelet visar den, och uppdateringskontrollen jämför den. -->
-    <version>1.8.16</version>
+    <version>1.8.17</version>
     <packaging>jar</packaging>
 
     <name>Skidorienteringsspelet</name>

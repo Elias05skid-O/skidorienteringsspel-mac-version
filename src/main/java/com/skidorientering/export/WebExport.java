@@ -49,7 +49,7 @@ import java.util.stream.Stream;
  *   data/courses/&lt;id&gt;/map.png          the map image
  *   data/courses/&lt;id&gt;/map-detail.jpg   a sharper map image for zooming in, if there is room for one
  *   data/courses/&lt;id&gt;/preview.jpg      a smaller map for the course list
- *   data/courses/&lt;id&gt;/trails.png       the kind of trail at each pixel: black none, grey narrow, white wide
+ *   data/courses/&lt;id&gt;/trails.png       the kind of trail at each pixel: black none, grey narrow, white wide (see trails())
  *   data/courses/&lt;id&gt;/course.json      the course, speeds, heights and trail network
  * </pre>
  *
@@ -294,7 +294,11 @@ public final class WebExport {
         return "[" + Json.number(p.x()) + "," + Json.number(p.y()) + "]";
     }
 
-    /** The kind of trail at each pixel, as grey levels: 0 none, 128 narrow, 255 wide. */
+    /**
+     * The kind of trail at each pixel, as grey levels: 0 none, 128 narrow, 255 wide; in an open ski area (the green
+     * grid, as fast as a wide trail when skiing freely) 40 none and 160 narrow. An older game reads 40 as none and
+     * 160 as narrow, as before.
+     */
     private static BufferedImage trails(RaceSetup setup) {
         int w = setup.map().getWidth();
         int h = setup.map().getHeight();
@@ -303,7 +307,9 @@ public final class WebExport {
         for (int y = 0; y < h; y++) {
             for (int x = 0; x < w; x++) {
                 TrailType type = setup.terrain().trailAt(x, y);
-                pixels[y * w + x] = (byte) (type == TrailType.WIDE ? 255 : type == TrailType.NARROW ? 128 : 0);
+                boolean open = setup.terrain().isOpenSkiArea(x, y);
+                pixels[y * w + x] = (byte) (type == TrailType.WIDE ? 255 : type == TrailType.NARROW ? (open ? 160 : 128)
+                        : open ? 40 : 0);
             }
         }
         return image;

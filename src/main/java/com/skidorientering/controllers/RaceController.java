@@ -220,6 +220,12 @@ public final class RaceController implements RaceInputListener {
         double seconds = realSeconds * tempo();
         MapPoint at = skier.getPosition();
         TrailType trail = setup.terrain().trailAt(at.x(), at.y());
+        // Skiing freely an open ski area (the green grid) is as fast as a wide trail; following the trails and
+        // with the SkiErg the map is read as before.
+        boolean free = input instanceof AnalogSteering || (erg == null && mode != SkiingMode.TRAILS);
+        if (free) {
+            trail = setup.terrain().freeSkiingAt(at.x(), at.y());
+        }
         double grade;
         if (input instanceof AnalogSteering sticks) {
             view.turnMap(sticks.mapTurn() * MAP_TURN_SPEED * realSeconds);
