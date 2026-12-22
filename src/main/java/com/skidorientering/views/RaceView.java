@@ -65,13 +65,18 @@ public final class RaceView {
     /** … and never closer in than this many control radiuses across, so there is always some map round them. */
     private static final double FRAME_MIN = 12;
     /**
-     * With a SkiErg the leg being skied is shown as large as it can be: the skier and the control fill this share
-     * of the window, with this much room round them (control radiuses), and the next leg is not read in.
+     * With a SkiErg the leg being skied is shown as large as it can be: the skier, the control and a way there
+     * along the trails fill this share of the window, with this much room round them (control radiuses). The next
+     * leg comes in only when no junction is left before the control (see setLegRoute).
      */
     private static final double LEG_FOCUS_WIDTH = 0.9;
     private static final double LEG_FOCUS_HEIGHT = 0.72;
     private static final double LEG_FOCUS_PAD = 1.6;
     private static final double LEG_FOCUS_MIN = 8;
+    /** With a SkiErg the camera zooms out as far as needed to show the way to the control (long legs too). */
+    private static final double LEG_FOCUS_MIN_ZOOM = 0.02;
+    /** How slowly the next leg comes in (and goes) when no junction is left before the control. */
+    private static final double LEG_AHEAD_SECONDS = 0.6;
     /** The frame sits this share of the window's height above the middle: the help is at the bottom. */
     private static final double FRAME_LIFT = 0.05;
     /** The camera stays still while the skier is within this share of the window from the middle. */
@@ -130,6 +135,13 @@ public final class RaceView {
     private boolean cameraPlaced;
     /** True with a SkiErg: the camera shows the leg being skied as large as it can, see setLegFocus. */
     private volatile boolean legFocus;
+    /** With a SkiErg: a way along the trails to the control, and on to the next one, see setLegRoute. */
+    private volatile List<Point2D> legWay = List.of();
+    private volatile List<Point2D> nextWay = List.of();
+    private volatile boolean legClear;
+    /** How far the next leg has come in, from 0 to 1. */
+    private double legAhead;
+    private long legAheadNanos;
     private long cameraNanos;
     private Point2D courseStart;
     private List<Point2D> controls = List.of();
@@ -354,6 +366,18 @@ public final class RaceView {
      */
     public void setLegFocus(boolean focus) {
         legFocus = focus;
+    }
+
+    /**
+     * With a SkiErg: a way along the trails to the control being skied to, always kept on the screen.
+     * @param way the points of the way, from the skier to the control
+     * @param next a way on from the control to the next one, shown when clear
+     * @param clear true if no junction is left before the control, so the next leg comes in too
+     */
+    public void setLegRoute(List<Point2D> way, List<Point2D> next, boolean clear) {
+        legWay = List.copyOf(way);
+        nextWay = List.copyOf(next);
+        legClear = clear;
     }
 
     /**
@@ -751,6 +775,9 @@ public final class RaceView {
                     : Math.atan2(to.getX() - from.getX(), from.getY() - to.getY()) + userTurn;
             double cos = Math.cos(turn);
             double sin = Math.sin(turn);
+            if (legFocus) {
+                return legFocusTarget(skier, to, leg, turn);
+            }
             // The box round the skier and the control, in screen directions.
             double framePad = controlRadius * (legFocus ? LEG_FOCUS_PAD : FRAME_PAD);
             double frameMin = controlRadius * (legFocus ? LEG_FOCUS_MIN : FRAME_MIN);
@@ -816,6 +843,77 @@ public final class RaceView {
             x += moveRight * cos - moveDown * sin;
             y += moveRight * sin + moveDown * cos;
             return new double[]{x, y, turn, zoom};
+        }
+
+        /**
+         * With a SkiErg: the skier, the control and a way there along the trails, as large as they go, so the way
+         * to the control is always seen, however far round it goes. When no junction is left before the control
+         * the next leg comes in too, slowly. As in the web game.
+         */
+        private double[] legFocusTarget(Point2D skier, Point2D to, int leg, double turn) {
+            double cos = Math.cos(turn);
+            double sin = Math.sin(turn);
+            List<Point2D> must = new ArrayList<>(legWay);
+            must.add(skier);
+            must.add(to);
+            double[] close = box(must, cos, sin);
+            Point2D after = leg < controls.size() - 1 ? controls.get(leg + 1)
+                    : leg == controls.size() - 1 ? finish : null;
+            long now = System.nanoTime();
+            double seconds = legAheadNanos == 0 ? 0 : Math.min(0.1, (now - legAheadNanos) / 1e9);
+            legAheadNanos = now;
+            double goal = legClear && after != null ? 1 : 0;
+            legAhead += (goal - legAhead) * (1 - Math.exp(-seconds / LEG_AHEAD_SECONDS));
+            if (Math.abs(goal - legAhead) < 0.002) {
+                legAhead = goal;
+            }
+            double pad = controlRadius * LEG_FOCUS_PAD;
+            double smallest = controlRadius * LEG_FOCUS_MIN;
+            double usableWidth = getWidth() * LEG_FOCUS_WIDTH;
+            double usableHeight = getHeight() * LEG_FOCUS_HEIGHT;
+            double zoom = Math.min(usableWidth / Math.max(close[1] - close[0] + 2 * pad, smallest),
+                    usableHeight / Math.max(close[3] - close[2] + 2 * pad, smallest));
+            double right = (close[0] + close[1]) / 2;
+            double down = (close[2] + close[3]) / 2;
+            if (legAhead > 0 && after != null) {
+                List<Point2D> more = new ArrayList<>(must);
+                more.addAll(nextWay);
+                more.add(after);
+                double[] far = box(more, cos, sin);
+                double farZoom = Math.min(usableWidth / Math.max(far[1] - far[0] + 2 * pad, smallest),
+                        usableHeight / Math.max(far[3] - far[2] + 2 * pad, smallest));
+                double eased = legAhead * legAhead * (3 - 2 * legAhead);
+                zoom += (Math.min(zoom, farZoom) - zoom) * eased;
+                right += ((far[0] + far[1]) / 2 - right) * eased;
+                down += ((far[2] + far[3]) / 2 - down) * eased;
+            }
+            zoom = Math.max(LEG_FOCUS_MIN_ZOOM, Math.min(MAX_ZOOM, zoom * userZoom));
+            down += getHeight() * FRAME_LIFT / zoom;
+            // The control and the way there stay inside the usable part of the window.
+            double halfWidth = usableWidth / 2 / zoom;
+            double halfHeight = usableHeight / 2 / zoom;
+            right = fit(right, close[1] - halfWidth, close[0] + halfWidth);
+            down = fit(down, close[3] - halfHeight, close[2] + halfHeight);
+            return new double[]{right * cos - down * sin, right * sin + down * cos, turn, zoom};
+        }
+
+        /** The box round some points on the turned screen: least and most right, least and most down. */
+        private static double[] box(List<Point2D> points, double cos, double sin) {
+            double[] b = {Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY,
+                    Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY};
+            for (Point2D p : points) {
+                double r = p.getX() * cos + p.getY() * sin;
+                double d = -p.getX() * sin + p.getY() * cos;
+                b[0] = Math.min(b[0], r);
+                b[1] = Math.max(b[1], r);
+                b[2] = Math.min(b[2], d);
+                b[3] = Math.max(b[3], d);
+            }
+            return b;
+        }
+
+        private static double fit(double value, double low, double high) {
+            return low <= high ? Math.max(low, Math.min(high, value)) : (low + high) / 2;
         }
 
         /** A ring with a cross where the skier is going, like when you click to walk in a game. */

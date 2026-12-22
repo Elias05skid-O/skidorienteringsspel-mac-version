@@ -84,6 +84,11 @@ Spår och lutning ändrar inte farten med SkiErgen, det är din dragning som är
 farten. Åkaren följer spåren precis som i **Följ spåren**: A eller ← svänger
 vänster i nästa korsning, D eller → höger, W eller ↑ rakt fram och S eller ↓
 vänder. Utan SkiErg är mellanslag ett drag.
+Kameran visar sträckan du åker så stort som möjligt, alltid med kontrollen och
+en väg dit längs spåren i bild (den zoomar ut om vägen går långt runt). När
+ingen korsning är kvar före kontrollen glider nästa sträcka in också. Ligger en
+kontroll eller målet utanför spåren räcker det att åka förbi närmaste ställe på
+spåren.
 Tryck på **Anslut SkiErg** under kartan för att ansluta SkiErgen via
 Bluetooth; spelet söker, listar mätarna och kommer ihåg din till nästa gång.
 Se `tools/skierg/README.md`.

@@ -20,12 +20,23 @@ public final class RaceProgress {
 
     private final CourseLayout course;
     private final List<Double> punchTimes = new ArrayList<>();
+    private final double[] radii;
 
     /**
      * @param course the course to ski
      */
     public RaceProgress(CourseLayout course) {
+        this(course, null);
+    }
+
+    /**
+     * @param course the course to ski
+     * @param radii how near each control and then the finish must be come, in pixels, instead of the usual
+     *              (for controls off the trails when the skier follows the trails), or null for the usual
+     */
+    public RaceProgress(CourseLayout course, double[] radii) {
         this.course = course;
+        this.radii = radii == null ? null : radii.clone();
     }
 
     /**
@@ -42,7 +53,8 @@ public final class RaceProgress {
         int next = getNextIndex();
         boolean finish = next == course.controls().size();
         MapPoint target = finish ? course.finish() : course.controls().get(next);
-        double radius = (finish ? course.finishRadius() : course.controlRadius()) * PUNCH_SHARE;
+        double radius = radii != null && next < radii.length ? radii[next]
+                : (finish ? course.finishRadius() : course.controlRadius()) * PUNCH_SHARE;
         if (distanceToSegment(target, from, to) > radius) {
             return false;
         }

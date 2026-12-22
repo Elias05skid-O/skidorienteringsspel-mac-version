@@ -66,7 +66,7 @@ public final class TrailFollower {
      * A stub this short (pixels) that ends at once is not a way to choose: a leftover of the map reading, or a
      * trail end no one skis into. It does not make a junction, so a chosen turn waits for the real one.
      */
-    private static final double STUB = 14;
+    static final double STUB = 14;
 
     /** The choice for the next junction. */
     public enum Turn {
@@ -183,6 +183,27 @@ public final class TrailFollower {
      */
     public Turn getPlanned() {
         return planned;
+    }
+
+    /**
+     * @return the edge the skier is on, or -1 when not on a trail
+     */
+    public int getEdge() {
+        return edge;
+    }
+
+    /**
+     * @return true if the skier goes from the edge's first node to its second
+     */
+    public boolean isForward() {
+        return forward;
+    }
+
+    /**
+     * @return how far the skier is from the start of the edge (its first node), in pixels
+     */
+    public double getDistanceOnEdge() {
+        return edge < 0 ? 0 : forward ? along : graph.edge(edge).length() - along;
     }
 
     /** Turns the skier around on the trail. */

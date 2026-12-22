@@ -6,6 +6,9 @@ import com.skidorientering.models.Skier;
 import com.skidorientering.models.SkiingMode;
 import com.skidorientering.models.TrailAssist;
 import com.skidorientering.models.TrailFollower;
+import com.skidorientering.models.TrailRoutes;
+import com.skidorientering.models.mapanalysis.CourseLayout;
+import com.skidorientering.models.mapanalysis.TrailGraph;
 import com.skidorientering.models.erg.ErgReading;
 import com.skidorientering.models.erg.ErgSettings;
 import com.skidorientering.models.erg.ErgSource;
@@ -50,6 +53,8 @@ import java.util.Locale;
  * real race. The clock runs from the first move to the finish, also while the skier stands still.</p>
  */
 public final class RaceController implements RaceInputListener {
+    /** A control or finish off the trails is taken this much (pixels) further away than the nearest trail. */
+    private static final double OFF_TRAIL_MARGIN = 2;
     private static final int FRAME_MILLIS = 16;
     private static final int[] TEMPOS = {1, 2, 4, 8, 16};
     private static final int DEFAULT_TEMPO_INDEX = 2;
@@ -90,6 +95,8 @@ public final class RaceController implements RaceInputListener {
     /** The controls taken so far, or null if the course could not be read from the map. */
     private RaceProgress progress;
     private TrailFollower follower;
+    /** The ways along the trails to the controls, when the skier follows the trails; or null. */
+    private TrailRoutes routes;
     /** Skiing freely, steering roughly along a trail follows it; null in the other modes. */
     private TrailAssist trailAssist;
     /** The direction the skier skis along the trail, in the trail mode. */
@@ -600,7 +607,46 @@ public final class RaceController implements RaceInputListener {
                 isFinished(), notice(),
                 input instanceof AnalogSteering sticks ? (int) Math.round(sticks.throttle() * 100) : effort,
                 ergText(), input instanceof AnalogSteering ? boostCharge : Double.NaN, boostLeft > 0);
+        if (erg != null) {
+            showLegRoute();
+        }
         view.update(lastStatus);
+    }
+
+    /**
+     * With a SkiErg: tells the view a way along the trails to the next control, so it is always seen, and when
+     * no junction is left before the control, a way on to the one after.
+     */
+    private void showLegRoute() {
+        CourseLayout layout = setup.layout();
+        if (routes == null || layout == null || progress == null || follower.getEdge() < 0) {
+            view.setLegRoute(List.of(), List.of(), false);
+            return;
+        }
+        int leg = Math.min(progress.getNextIndex(), layout.controls().size());
+        MapPoint to = leg < layout.controls().size() ? layout.controls().get(leg) : layout.finish();
+        TrailRoutes.Route way = routes.route(routes.field(leg, to), follower.getEdge(),
+                follower.getDistanceOnEdge(), follower.isForward(), layout.controlRadius());
+        if (way == null) {
+            view.setLegRoute(List.of(), List.of(), false);
+            return;
+        }
+        boolean clear = way.ahead() && !way.junction();
+        List<Point2D> next = List.of();
+        if (clear && leg < layout.controls().size()) {
+            MapPoint after = leg + 1 < layout.controls().size() ? layout.controls().get(leg + 1) : layout.finish();
+            TrailGraph.Place atControl = routes.nearest(to);
+            TrailRoutes.Route on = atControl == null ? null : routes.route(routes.field(leg + 1, after),
+                    atControl.edge(), atControl.distance(), null, layout.controlRadius());
+            if (on != null) {
+                next = points(on.points());
+            }
+        }
+        view.setLegRoute(points(way.points()), next, clear);
+    }
+
+    private static List<Point2D> points(List<MapPoint> points) {
+        return points.stream().map(p -> (Point2D) new Point2D.Double(p.x(), p.y())).toList();
     }
 
     /** What the player needs to know right now in the trail mode. */
@@ -641,7 +687,23 @@ public final class RaceController implements RaceInputListener {
             }
         }
         skier = new Skier(start, heading);
-        progress = setup.layout() != null ? new RaceProgress(setup.layout()) : null;
+        // Along the trails a control or the finish off them is taken from the nearest place on the trails.
+        routes = null;
+        double[] radii = null;
+        CourseLayout layout = setup.layout();
+        if (mode == SkiingMode.TRAILS && layout != null && follower.getEdge() >= 0) {
+            routes = new TrailRoutes(setup.trailGraph(), follower.getEdge());
+            int stops = layout.controls().size() + 1;
+            radii = new double[stops];
+            for (int i = 0; i < stops; i++) {
+                boolean finish = i == layout.controls().size();
+                MapPoint p = finish ? layout.finish() : layout.controls().get(i);
+                double usual = (finish ? layout.finishRadius() : layout.controlRadius()) * RaceProgress.PUNCH_SHARE;
+                TrailGraph.Place place = routes.nearest(p);
+                radii[i] = place != null && place.gap() > usual ? place.gap() + OFF_TRAIL_MARGIN : usual;
+            }
+        }
+        progress = layout != null ? new RaceProgress(layout, radii) : null;
         trailHeading = heading;
         keyboardErg = new KeyboardErg();
         ergReading = ErgReading.NONE;
