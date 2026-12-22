@@ -5,21 +5,32 @@ package com.skidorientering.models;
  */
 public enum SkiingMode {
     /** The player steers freely and may cut across the terrain between the trails. */
-    FREE("Fri åkning", "gena där du vill", 1.0),
+    FREE("Fri åkning", "gena där du vill", 1.0, null),
     /**
      * The skier follows the green trails by itself; the player chooses the way at the junctions. Faster,
      * since the skier never has to slow down to find the way.
      */
-    TRAILS("Följ spåren", "välj väg i korsningarna (spåren läses in från kartan, så det kan vara lite buggigt – i vissa korsningar går det inte att svänga)", 1.5);
+    TRAILS("Följ spåren", "välj väg i korsningarna", 1.5,
+            "Spåren läses in från kartan, så i vissa korsningar går det inte att svänga än.");
 
     private final String shortName;
     private final String description;
     private final double speedFactor;
+    private final String betaNote;
 
-    SkiingMode(String shortName, String description, double speedFactor) {
+    SkiingMode(String shortName, String description, double speedFactor, String betaNote) {
         this.shortName = shortName;
         this.description = description;
         this.speedFactor = speedFactor;
+        this.betaNote = betaNote;
+    }
+
+    /**
+     * @return why the mode is still in beta (shown as a BETA tag, with this as its tooltip), or null when it is
+     *     finished
+     */
+    public String getBetaNote() {
+        return betaNote;
     }
 
     /**

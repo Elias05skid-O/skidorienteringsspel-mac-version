@@ -286,10 +286,15 @@ public class CourseSelectView {
         for (SkiingMode mode : onStart == null ? new SkiingMode[0] : SkiingMode.values()) {
             // The name in bold and what it means in smaller letters below, so the text fits.
             // A long description wraps (the width makes Swing break the lines), and all buttons grow with it.
-            String label = "<html><center><b>" + mode.getShortName() + "</b><div style='width:" + MODE_TEXT_WIDTH
-                    + "px;font-size:85%;font-weight:normal'>" + mode.getDescription() + "</div></center></html>";
+            // A mode still being worked on gets a small BETA tag after its name, the reason in the tooltip.
+            String beta = mode.getBetaNote() == null ? ""
+                    : " <font size='2' color='#c98a00'>BETA</font>";
+            String label = "<html><center><b>" + mode.getShortName() + "</b>" + beta + "<div style='width:"
+                    + MODE_TEXT_WIDTH + "px;font-size:85%;font-weight:normal'>" + mode.getDescription()
+                    + "</div></center></html>";
             JButton button = OptionButton.action(label, mode == SkiingMode.FREE);
-            button.setToolTipText(mode.getDisplayName());
+            button.setToolTipText(mode.getBetaNote() == null ? mode.getDisplayName()
+                    : mode.getDisplayName() + ". Beta: " + mode.getBetaNote());
             button.setPreferredSize(new Dimension(0, Math.max(62, button.getPreferredSize().height + 12)));
             button.addActionListener(e -> {
                 if (selectedCourse != null) {
