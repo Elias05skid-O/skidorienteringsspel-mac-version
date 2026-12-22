@@ -964,9 +964,6 @@ public final class RaceView {
             }
         }
 
-        /** How large the skiers' arrows are drawn, compared with the first size (as in the web game). */
-        private static final double SKIER_SIZE = 1.35;
-
         private void drawArrow(Graphics2D g2, Point2D at, double heading, Color color, double size) {
             Path2D arrow = new Path2D.Double();
             arrow.moveTo(0, -14);
@@ -976,7 +973,7 @@ public final class RaceView {
             arrow.closePath();
             AffineTransform place = AffineTransform.getTranslateInstance(at.getX(), at.getY());
             place.rotate(heading);
-            place.scale(size * SKIER_SIZE, size * SKIER_SIZE);
+            place.scale(size, size);
             var shape = place.createTransformedShape(arrow);
             g2.setStroke(new BasicStroke(2.5f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
             g2.setColor(Color.WHITE);
