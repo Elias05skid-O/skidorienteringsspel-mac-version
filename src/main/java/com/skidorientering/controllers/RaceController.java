@@ -650,10 +650,14 @@ public final class RaceController implements RaceInputListener {
         if (mode != SkiingMode.TRAILS || isFinished()) {
             return;
         }
+        // The same side twice in a row: the second trail that way, in a junction of five ways.
+        TrailFollower.Turn planned = follower.getPlanned();
         if (dx < 0) {
-            follower.plan(TrailFollower.Turn.LEFT);
+            follower.plan(planned == TrailFollower.Turn.LEFT || planned == TrailFollower.Turn.LEFT2
+                    ? TrailFollower.Turn.LEFT2 : TrailFollower.Turn.LEFT);
         } else if (dx > 0) {
-            follower.plan(TrailFollower.Turn.RIGHT);
+            follower.plan(planned == TrailFollower.Turn.RIGHT || planned == TrailFollower.Turn.RIGHT2
+                    ? TrailFollower.Turn.RIGHT2 : TrailFollower.Turn.RIGHT);
         } else if (dy < 0) {
             follower.plan(TrailFollower.Turn.STRAIGHT);
         } else if (dy > 0) {

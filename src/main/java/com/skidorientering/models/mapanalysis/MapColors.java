@@ -1,5 +1,7 @@
 package com.skidorientering.models.mapanalysis;
 
+import java.awt.image.BufferedImage;
+
 /**
  * Decides which map symbol color a pixel has. The limits are tuned for maps exported from Livelox,
  * where the ski trails are dark green.
@@ -19,6 +21,46 @@ public final class MapColors {
         boolean dark = g > r + 30 && g > b + 10 && r < 140 && g < 190;
         boolean bright = g >= 190 && r < 60 && b < 90;
         return dark || bright;
+    }
+
+    /**
+     * A trail color with almost as much blue as green: the soft edge of a green trail, but also the blue
+     * marsh dashes where they blend with yellow or orange (as on the Norwegian maps from Sjusjøen 2026).
+     * Such a pixel counts as trail only next to a clear trail pixel, see {@link #trailMask}.
+     */
+    static boolean isBluish(int rgb) {
+        int g = rgb >> 8 & 0xff;
+        int b = rgb & 0xff;
+        return b > g * 0.75;
+    }
+
+    /**
+     * The trails of a map image: the trail colors, where the bluish ones only count next to a clear trail
+     * pixel. So the edges of the trails are kept, while marsh dashes are not read as narrow trails.
+     */
+    static Mask trailMask(BufferedImage map) {
+        Mask clear = Mask.fromImage(map, rgb -> isTrail(rgb) && !isBluish(rgb));
+        Mask any = Mask.fromImage(map, MapColors::isTrail);
+        int w = any.width;
+        int h = any.height;
+        Mask result = new Mask(w, h);
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < w; x++) {
+                if (!any.get(x, y)) {
+                    continue;
+                }
+                boolean keep = clear.get(x, y);
+                for (int dy = -1; dy <= 1 && !keep; dy++) {
+                    for (int dx = -1; dx <= 1 && !keep; dx++) {
+                        int nx = x + dx;
+                        int ny = y + dy;
+                        keep = nx >= 0 && ny >= 0 && nx < w && ny < h && clear.get(nx, ny);
+                    }
+                }
+                result.set(x, y, keep);
+            }
+        }
+        return result;
     }
 
     /**

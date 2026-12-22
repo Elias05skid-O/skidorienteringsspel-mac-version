@@ -29,6 +29,10 @@ final class Mask {
         return x >= 0 && y >= 0 && x < width && y < height && bits[y * width + x];
     }
 
+    void set(int x, int y, boolean value) {
+        bits[y * width + x] = value;
+    }
+
     /**
      * Marks every pixel of the image whose color passes the test.
      */

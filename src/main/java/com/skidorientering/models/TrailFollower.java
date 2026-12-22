@@ -62,6 +62,11 @@ public final class TrailFollower {
      * the left one: they part further on.
      */
     private static final double LATER_LENGTH = 30;
+    /**
+     * A stub this short (pixels) that ends at once is not a way to choose: a leftover of the map reading, or a
+     * trail end no one skis into. It does not make a junction, so a chosen turn waits for the real one.
+     */
+    private static final double STUB = 14;
 
     /** The choice for the next junction. */
     public enum Turn {
@@ -72,7 +77,11 @@ public final class TrailFollower {
         /** Take the trail furthest to the right. */
         RIGHT("höger"),
         /** Take the trail closest to straight on. */
-        STRAIGHT("rakt fram");
+        STRAIGHT("rakt fram"),
+        /** Left pressed twice: in a junction with two trails to the left (five ways in all), the inner one. */
+        LEFT2("andra vänster"),
+        /** Right pressed twice: the same to the right. */
+        RIGHT2("andra höger");
 
         private final String displayName;
 
@@ -277,7 +286,7 @@ public final class TrailFollower {
                 TrailGraph.Edge candidate = graph.edge(e);
                 boolean internal = e != edge && candidate.length() <= JUNCTION_LINK
                         && inside.containsKey(candidate.from()) && inside.containsKey(candidate.to());
-                if (internal) {
+                if (internal || (e != edge && isStub(e, from))) {
                     continue;
                 }
                 for (boolean fwd : new boolean[]{true, false}) {
@@ -388,6 +397,16 @@ public final class TrailFollower {
     }
 
     /** Picks the way to go at a node, or null if the skier must stop. */
+    /** True if the edge, left from the node, is a short stub that ends at once (see {@link #STUB}). */
+    private boolean isStub(int e, int from) {
+        TrailGraph.Edge candidate = graph.edge(e);
+        if (candidate.length() > STUB || candidate.from() == candidate.to()) {
+            return false;
+        }
+        int end = candidate.from() == from ? candidate.to() : candidate.from();
+        return graph.edgesAt(end).size() == 1;
+    }
+
     private Option choose(List<Option> options) {
         if (options.isEmpty()) {
             return null;
@@ -422,12 +441,29 @@ public final class TrailFollower {
         boolean leftAhead = leftmost != straightest && Math.abs(leftmost.relative()) <= FORK
                 && Math.abs(straightest.relative()) <= FORK;
         Option chosen = null;
-        if (planned == Turn.RIGHT
+        // Five ways (four out): the trail between the straight one and the outermost on one side is chosen by
+        // pressing that side twice. In other junctions pressing twice is as pressing once.
+        Turn turn = planned;
+        if (turn == Turn.LEFT2 || turn == Turn.RIGHT2) {
+            boolean left = turn == Turn.LEFT2;
+            if (byRelative.size() >= 4) {
+                for (Option o : byRelative) {
+                    boolean inner = o != straight && o != leftmost && o != rightmost
+                            && (left ? o.relative() < straight.relative() : o.relative() > straight.relative());
+                    if (inner) {
+                        planned = Turn.NONE;
+                        return o;
+                    }
+                }
+            }
+            turn = left ? Turn.LEFT : Turn.RIGHT;
+        }
+        if (turn == Turn.RIGHT
                 && (waiting || fork || rightAhead || isRight(rightmost, byRelative.get(byRelative.size() - 2)))) {
             chosen = rightmost;
-        } else if (planned == Turn.LEFT && (waiting || fork || leftAhead || isLeft(leftmost, byRelative.get(1)))) {
+        } else if (turn == Turn.LEFT && (waiting || fork || leftAhead || isLeft(leftmost, byRelative.get(1)))) {
             chosen = leftmost;
-        } else if (planned == Turn.STRAIGHT) {
+        } else if (turn == Turn.STRAIGHT) {
             chosen = straight;
         }
         if (chosen != null) {

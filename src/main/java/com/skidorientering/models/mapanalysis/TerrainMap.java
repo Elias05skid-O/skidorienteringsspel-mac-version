@@ -37,7 +37,7 @@ public final class TerrainMap {
      * @return the trails on the map
      */
     public static TerrainMap analyse(BufferedImage map) {
-        Mask trails = Mask.fromImage(map, MapColors::isTrail);
+        Mask trails = MapColors.trailMask(map);
         float[] halfWidth = trails.distanceInside();
         float[] wideCore = new float[halfWidth.length];
         for (int i = 0; i < halfWidth.length; i++) {

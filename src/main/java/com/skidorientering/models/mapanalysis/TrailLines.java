@@ -33,12 +33,20 @@ public final class TrailLines {
     private final boolean[] on;
     /** Where the purple course is printed on top, so a trail may be hidden underneath. */
     private final boolean[] hidden;
+    /**
+     * Near a pixel of clear trail green (within {@value #CLEAR_REACH} pixels): not one of the bluish blends of
+     * marsh dashes or streams with yellow, see {@link MapColors#isBluish}.
+     */
+    private final boolean[] nearClear;
+    /** How near a pixel of clear trail green a trail line goes, in pixels. */
+    static final int CLEAR_REACH = 2;
 
-    private TrailLines(int width, int height, boolean[] on, boolean[] hidden) {
+    private TrailLines(int width, int height, boolean[] on, boolean[] hidden, boolean[] nearClear) {
         this.width = width;
         this.height = height;
         this.on = on;
         this.hidden = hidden;
+        this.nearClear = nearClear;
     }
 
     /**
@@ -47,7 +55,7 @@ public final class TrailLines {
      * @return the trails
      */
     public static TrailLines fromImage(BufferedImage map) {
-        Mask trails = Mask.fromImage(map, MapColors::isTrail);
+        Mask trails = MapColors.trailMask(map);
         int w = trails.width;
         int h = trails.height;
         int radius = MAX_GAP / 2;
@@ -75,7 +83,19 @@ public final class TrailLines {
                 hidden[y * w + x] = MapColors.isCourseOrEdge(map.getRGB(x, y));
             }
         }
-        return new TrailLines(w, h, on, hidden);
+        float[] clear = new float[w * h];
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < w; x++) {
+                int rgb = map.getRGB(x, y);
+                clear[y * w + x] = MapColors.isTrail(rgb) && !MapColors.isBluish(rgb) ? 1 : 0;
+            }
+        }
+        float[] grownClear = TerrainMap.maxFilter(clear, w, h, CLEAR_REACH);
+        boolean[] nearClear = new boolean[w * h];
+        for (int i = 0; i < nearClear.length; i++) {
+            nearClear[i] = grownClear[i] > 0;
+        }
+        return new TrailLines(w, h, on, hidden, nearClear);
     }
 
     /**
@@ -266,6 +286,17 @@ public final class TrailLines {
         int ix = (int) Math.round(x);
         int iy = (int) Math.round(y);
         return ix >= 0 && iy >= 0 && ix < width && iy < height && hidden[iy * width + ix];
+    }
+
+    /**
+     * @param x pixels from the left edge
+     * @param y pixels from the top edge
+     * @return true if there is clear trail green near the point (see {@link #CLEAR_REACH})
+     */
+    public boolean isNearClear(double x, double y) {
+        int ix = (int) Math.round(x);
+        int iy = (int) Math.round(y);
+        return ix >= 0 && iy >= 0 && ix < width && iy < height && nearClear[iy * width + ix];
     }
 
     /**

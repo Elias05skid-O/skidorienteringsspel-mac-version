@@ -29,6 +29,8 @@ public final class TrailGraph {
     static final double MERGE_JUNCTIONS = 7;
     /** Dead-end stubs shorter than this, in pixels, are left over from the thinning and removed. */
     static final double SHORT_STUB = 8;
+    /** The share of a trail's length that runs along clear trail green, see Builder.removeFakeEdges. */
+    static final double REAL_SHARE = 0.6;
     /** How far a trail end looks ahead for where the trail goes on, in pixels. */
     static final double BRIDGE_REACH = 22;
     /** ... in a direction at most this far from straight on. */
@@ -286,6 +288,7 @@ public final class TrailGraph {
         Builder builder = new Builder(on, w, h, lines);
         builder.trace();
         builder.mergeJunctions();
+        builder.removeFakeEdges();
         // Bridges first, so a short arm of a junction can still be reached by a dashed trail; the arms that
         // nothing joins are thinning leftovers and are removed after.
         builder.bridgeGaps();
@@ -612,6 +615,31 @@ public final class TrailGraph {
         }
 
         /** Removes short dead ends that the thinning leaves at the sides of thick lines. */
+        /**
+         * Removes stretches that are not really trails: lines found where marsh dashes, streams or other
+         * symbols blend with yellow or orange into a color like the trails' (as on the Norwegian maps), which
+         * then give junctions that are not on the map. A real trail runs along clear trail green, or under the
+         * purple course, for at least {@value #REAL_SHARE} of its length.
+         */
+        void removeFakeEdges() {
+            edges.removeIf(edge -> {
+                double length = edge.length();
+                if (length < 1) {
+                    return false;
+                }
+                int samples = 0;
+                int real = 0;
+                for (double d = 0; d <= length; d += 1) {
+                    MapPoint p = edge.pointAt(d);
+                    samples++;
+                    if (lines.isNearClear(p.x(), p.y()) || lines.isHidden(p.x(), p.y())) {
+                        real++;
+                    }
+                }
+                return real < samples * REAL_SHARE;
+            });
+        }
+
         void removeStubs() {
             int[] degree = degrees();
             edges.removeIf(e -> e.length() < SHORT_STUB
