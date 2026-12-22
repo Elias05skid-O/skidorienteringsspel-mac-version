@@ -64,6 +64,14 @@ public final class RaceView {
     private static final double FRAME_PAD = 2.5;
     /** … and never closer in than this many control radiuses across, so there is always some map round them. */
     private static final double FRAME_MIN = 12;
+    /**
+     * With a SkiErg the leg being skied is shown as large as it can be: the skier and the control fill this share
+     * of the window, with this much room round them (control radiuses), and the next leg is not read in.
+     */
+    private static final double LEG_FOCUS_WIDTH = 0.9;
+    private static final double LEG_FOCUS_HEIGHT = 0.72;
+    private static final double LEG_FOCUS_PAD = 1.6;
+    private static final double LEG_FOCUS_MIN = 8;
     /** The frame sits this share of the window's height above the middle: the help is at the bottom. */
     private static final double FRAME_LIFT = 0.05;
     /** The camera stays still while the skier is within this share of the window from the middle. */
@@ -120,6 +128,8 @@ public final class RaceView {
     private double cameraTurn;
     private double cameraZoom;
     private boolean cameraPlaced;
+    /** True with a SkiErg: the camera shows the leg being skied as large as it can, see setLegFocus. */
+    private volatile boolean legFocus;
     private long cameraNanos;
     private Point2D courseStart;
     private List<Point2D> controls = List.of();
@@ -336,6 +346,14 @@ public final class RaceView {
         finishRadius = finishCircle;
         joinedLegs = Set.copyOf(joined);
         courseProblem = null;
+    }
+
+    /**
+     * With a SkiErg: the camera shows the leg being skied as large as it can, without reading in the next one.
+     * @param focus true to show the leg large
+     */
+    public void setLegFocus(boolean focus) {
+        legFocus = focus;
     }
 
     /**
@@ -734,8 +752,8 @@ public final class RaceView {
             double cos = Math.cos(turn);
             double sin = Math.sin(turn);
             // The box round the skier and the control, in screen directions.
-            double framePad = controlRadius * FRAME_PAD;
-            double frameMin = controlRadius * FRAME_MIN;
+            double framePad = controlRadius * (legFocus ? LEG_FOCUS_PAD : FRAME_PAD);
+            double frameMin = controlRadius * (legFocus ? LEG_FOCUS_MIN : FRAME_MIN);
             double skierRight = skier.getX() * cos + skier.getY() * sin;
             double skierDown = -skier.getX() * sin + skier.getY() * cos;
             double toRight = to.getX() * cos + to.getY() * sin;
@@ -743,7 +761,8 @@ public final class RaceView {
             double frameWidth = Math.max(Math.abs(skierRight - toRight) + 2 * framePad, frameMin);
             double frameHeight = Math.max(Math.abs(skierDown - toDown) + 2 * framePad, frameMin);
             double zoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM,
-                    Math.min(getWidth() * FRAME_WIDTH / frameWidth, getHeight() * FRAME_HEIGHT / frameHeight) * userZoom));
+                    Math.min(getWidth() * (legFocus ? LEG_FOCUS_WIDTH : FRAME_WIDTH) / frameWidth,
+                            getHeight() * (legFocus ? LEG_FOCUS_HEIGHT : FRAME_HEIGHT) / frameHeight) * userZoom));
             double x = (skier.getX() + to.getX()) / 2;
             double y = (skier.getY() + to.getY()) / 2;
 
@@ -752,7 +771,7 @@ public final class RaceView {
             Point2D after = leg < controls.size() - 1 ? controls.get(leg + 1)
                     : leg == controls.size() - 1 ? finish : null;
             double readAhead = Math.max(length * READ_AHEAD_SHARE, controlRadius * 4);
-            double blend = after == null ? 0 : 1 - Math.min(1, skier.distance(to) / readAhead);
+            double blend = after == null || legFocus ? 0 : 1 - Math.min(1, skier.distance(to) / readAhead);
             if (blend > 0) {
                 // A box around the skier, this control and the next one, in screen directions.
                 double minRight = Double.POSITIVE_INFINITY;

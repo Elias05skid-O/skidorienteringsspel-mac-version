@@ -13,6 +13,7 @@ import com.skidorientering.models.erg.ErgAverage;
 import com.skidorientering.models.erg.ErgBluetooth;
 import com.skidorientering.models.erg.KeyboardErg;
 import com.skidorientering.models.erg.NetworkErg;
+import com.skidorientering.models.gamepad.Gamepads;
 import com.skidorientering.models.mapanalysis.MapPoint;
 import com.skidorientering.models.mapanalysis.TrailType;
 import com.skidorientering.views.AnalogSteering;
@@ -24,7 +25,10 @@ import com.skidorientering.views.SteeringInput;
 
 import javax.swing.Timer;
 import java.awt.geom.Point2D;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.Locale;
 
 /**
@@ -180,6 +184,7 @@ public final class RaceController implements RaceInputListener {
             view.setInputListener(this);
         }
         if (erg != null) {
+            view.setLegFocus(true);
             updateErgHelp(System.nanoTime());
         } else if (mode == SkiingMode.TRAILS) {
             view.setHelp("Tryck på mellanslag för att börja åka  ·  ta kontrollerna i ordning",
@@ -213,8 +218,10 @@ public final class RaceController implements RaceInputListener {
             view.turnMap(sticks.mapTurn() * MAP_TURN_SPEED * realSeconds);
             grade = skiWithSticks(sticks, at, trail, seconds, realSeconds);
         } else if (erg != null) {
+            readTrailPad();
             grade = skiWithErg(at, seconds, now);
         } else if (mode == SkiingMode.TRAILS) {
+            readTrailPad();
             grade = skiAlongTrail(at, trail, seconds);
         } else {
             grade = skiFreely(at, trail, seconds);
@@ -408,6 +415,63 @@ public final class RaceController implements RaceInputListener {
                 || networkErg != null && networkErg.isConnected(now);
     }
 
+    /** A controller's right stick and buttons at the last frame, to count each push and press once. */
+    private record PadBefore(String stick, Set<Gamepads.Button> pressed) {
+    }
+
+    private final Map<Integer, PadBefore> padsBefore = new HashMap<>();
+    /** The right stick counts as pushed this far out, and as let go again this near the middle. */
+    private static final double PAD_PUSH = 0.6;
+    private static final double PAD_RELEASE = 0.35;
+
+    /**
+     * Choosing the way with an Xbox controller where the trails are followed (the SkiErg mode, and Följ
+     * spåren), as in the web game: the right stick to the right = right in the next junction, to the left =
+     * left, down = turn round, up = straight on; or the buttons Y = right, A = left, B = turn round, X = straight
+     * on. Each push or press counts once; the first reading of a controller only finds it.
+     */
+    private void readTrailPad() {
+        Map<Integer, PadBefore> now = new HashMap<>();
+        for (Gamepads.Pad p : Gamepads.get().pads()) {
+            PadBefore last = padsBefore.get(p.id());
+            double length = Math.hypot(p.rightX(), p.rightY());
+            if (last == null) {
+                now.put(p.id(), new PadBefore(length >= PAD_RELEASE ? "held" : null, p.pressed()));
+                continue;
+            }
+            String stick = last.stick() != null && length < PAD_RELEASE ? null : last.stick();
+            String choice = null;
+            if (stick == null && length >= PAD_PUSH) {
+                stick = Math.abs(p.rightX()) >= Math.abs(p.rightY()) ? (p.rightX() > 0 ? "right" : "left")
+                        : (p.rightY() > 0 ? "down" : "up");
+                choice = stick;
+            }
+            if (p.isPressed(Gamepads.Button.Y) && !last.pressed().contains(Gamepads.Button.Y)) {
+                choice = "right";
+            }
+            if (p.isPressed(Gamepads.Button.A) && !last.pressed().contains(Gamepads.Button.A)) {
+                choice = "left";
+            }
+            if (p.isPressed(Gamepads.Button.B) && !last.pressed().contains(Gamepads.Button.B)) {
+                choice = "down";
+            }
+            if (p.isPressed(Gamepads.Button.X) && !last.pressed().contains(Gamepads.Button.X)) {
+                choice = "up";
+            }
+            if (choice != null) {
+                switch (choice) {
+                    case "right" -> directionPressed(1, 0);
+                    case "left" -> directionPressed(-1, 0);
+                    case "down" -> directionPressed(0, 1);
+                    default -> directionPressed(0, -1);
+                }
+            }
+            now.put(p.id(), new PadBefore(stick, p.pressed()));
+        }
+        padsBefore.clear();
+        padsBefore.putAll(now);
+    }
+
     /** Tells the player how to move: by pulling the SkiErg, or with the space bar when there is none. */
     private void updateErgHelp(long now) {
         boolean connected = ergConnected(now);
@@ -416,7 +480,7 @@ public final class RaceController implements RaceInputListener {
         }
         ergWasConnected = connected;
         String keys = "A / ← vänster och D / → höger i nästa korsning  ·  W / ↑ rakt fram  ·  S / ↓ vänd  ·  "
-                + "R börja om";
+                + "R börja om  ·  Xbox: höger spak, eller Y höger · A vänster · B vänd";
         if (connected) {
             view.setHelp("SkiErg ansluten – dra i SkiErgen för att börja  ·  ta kontrollerna i ordning",
                     "Dra i SkiErgen för att åka  ·  " + keys);
