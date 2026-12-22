@@ -65,6 +65,12 @@ public final class TrailGraph {
     static final double SHORT_PARALLEL = 15;
     /** A bridge that would land this close to a node lands on the node instead, in pixels. */
     private static final double SNAP_TO_NODE = 4;
+    /** A dash, see {@link #restoreDashes}, is a piece of trail at most this many pixels... */
+    static final int DASH_MAX_AREA = 400;
+    /** ...at least this long, in pixels... */
+    static final double DASH_MIN_LENGTH = 6;
+    /** ...whose thinned line keeps less than this share of its length. */
+    static final double DASH_KEPT = 0.6;
     /** The direction an edge leaves a node is measured this far along it, in pixels. */
     static final double DIRECTION_LENGTH = 10;
 
@@ -284,7 +290,9 @@ public final class TrailGraph {
                 on[y * w + x] = lines.isOn(x, y);
             }
         }
+        boolean[] before = on.clone();
         thin(on, w, h);
+        restoreDashes(before, on, w, h);
         Builder builder = new Builder(on, w, h, lines);
         builder.trace();
         builder.mergeJunctions();
@@ -337,6 +345,121 @@ public final class TrailGraph {
                 changed |= !remove.isEmpty();
             }
         }
+    }
+
+    /**
+     * The thinning eats into the ends of short, thick pieces of trail: a dash of a dashed trail standing on its
+     * own (its gaps too wide to close) can shrink to a pixel or two, and then the trail ends there instead of
+     * going on. Such a dash, a piece longer than it is wide whose thinned line is much shorter than the piece,
+     * gets a straight line along its length instead.
+     */
+    static void restoreDashes(boolean[] before, boolean[] on, int w, int h) {
+        int[] label = new int[w * h];
+        int[] stack = new int[w * h];
+        List<Integer> piece = new ArrayList<>();
+        for (int start = 0; start < w * h; start++) {
+            if (!before[start] || label[start] != 0) {
+                continue;
+            }
+            piece.clear();
+            int top = 0;
+            stack[top++] = start;
+            label[start] = 1;
+            while (top > 0 && piece.size() <= DASH_MAX_AREA) {
+                int c = stack[--top];
+                piece.add(c);
+                int cx = c % w;
+                int cy = c / w;
+                for (int k = 0; k < 8; k++) {
+                    int nx = cx + DX[k];
+                    int ny = cy + DY[k];
+                    if (nx >= 0 && ny >= 0 && nx < w && ny < h && before[ny * w + nx] && label[ny * w + nx] == 0) {
+                        label[ny * w + nx] = 1;
+                        stack[top++] = ny * w + nx;
+                    }
+                }
+            }
+            if (top > 0 || piece.size() > DASH_MAX_AREA) {
+                // A large piece: a trail, not a dash. Label the rest of it so it is not looked at again.
+                while (top > 0) {
+                    int c = stack[--top];
+                    int cx = c % w;
+                    int cy = c / w;
+                    for (int k = 0; k < 8; k++) {
+                        int nx = cx + DX[k];
+                        int ny = cy + DY[k];
+                        if (nx >= 0 && ny >= 0 && nx < w && ny < h && before[ny * w + nx] && label[ny * w + nx] == 0) {
+                            label[ny * w + nx] = 1;
+                            stack[top++] = ny * w + nx;
+                        }
+                    }
+                }
+                continue;
+            }
+            // Its main direction (the principal axis), and how long and wide it is along that.
+            double mx = 0;
+            double my = 0;
+            for (int c : piece) {
+                mx += c % w;
+                my += c / w;
+            }
+            mx /= piece.size();
+            my /= piece.size();
+            double sxx = 0;
+            double syy = 0;
+            double sxy = 0;
+            for (int c : piece) {
+                double dx = c % w - mx;
+                double dy = c / w - my;
+                sxx += dx * dx;
+                syy += dy * dy;
+                sxy += dx * dy;
+            }
+            double angle = 0.5 * Math.atan2(2 * sxy, sxx - syy);
+            double ux = Math.cos(angle);
+            double uy = Math.sin(angle);
+            double lo = Double.POSITIVE_INFINITY;
+            double hi = Double.NEGATIVE_INFINITY;
+            double across = 0;
+            int kept = 0;
+            for (int c : piece) {
+                double dx = c % w - mx;
+                double dy = c / w - my;
+                double along = dx * ux + dy * uy;
+                lo = Math.min(lo, along);
+                hi = Math.max(hi, along);
+                across = Math.max(across, Math.abs(-dx * uy + dy * ux));
+                if (on[c]) {
+                    kept++;
+                }
+            }
+            double length = hi - lo;
+            if (length < DASH_MIN_LENGTH || length < 2 * (2 * across + 1) || kept >= length * DASH_KEPT) {
+                continue;
+            }
+            for (int c : piece) {
+                on[c] = false;
+            }
+            // From end to end, a pixel in from each end, as a one-pixel line.
+            double from = lo + 1;
+            double to = hi - 1;
+            int steps = (int) Math.ceil(to - from);
+            int lastX = Integer.MIN_VALUE;
+            int lastY = Integer.MIN_VALUE;
+            for (int i = 0; i <= steps; i++) {
+                double t = from + (to - from) * i / Math.max(1, steps);
+                int x = (int) Math.round(mx + ux * t);
+                int y = (int) Math.round(my + uy * t);
+                if (x < 0 || y < 0 || x >= w || y >= h || (x == lastX && y == lastY)) {
+                    continue;
+                }
+                on[y * w + x] = true;
+                lastX = x;
+                lastY = y;
+            }
+        }
+        // The line may come out two pixels thick where it steps; thin it again.
+        thin(on, w, h);
     }
 
     /** The number of times the neighbours go from off to on, once around. */

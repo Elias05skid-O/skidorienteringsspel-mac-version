@@ -67,7 +67,12 @@ När du har valt bana väljer du hur du vill åka:
   spelar ingen roll vilket håll du kommer ifrån. Åkaren glider exakt längs
   nätet från korsning till korsning, så ingen korsning kan missas, hur fort
   det än går. Glapp i streckade spår och spårbitar som döljs av kontrollringar
-  eller banlinjer kopplas ihop med spåret bredvid.
+  eller banlinjer kopplas ihop med spåret bredvid. Ett kort snett streck i ett
+  streckat spår, som annars kan ätas upp när spåren tunnas ut till en linje
+  (det hände i Arvidsjaur), ritas om som ett rakt streck så att spåret hänger
+  ihop (`restoreDashes` i `TrailGraph`). Har kartan en egen spårbild (som
+  Lillehammer) fylls bara mycket små glapp i, så att parallella spår tätt
+  intill varandra hålls isär (`TrailLines.PICTURE_GAP`).
 
 ## SkiErg
 

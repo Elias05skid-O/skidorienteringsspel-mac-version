@@ -14,7 +14,9 @@ import java.util.Optional;
  */
 public final class TrailLines {
     /** The widest gap in a trail that is filled in, in pixels. */
-    static final int MAX_GAP = 6;
+    public static final int MAX_GAP = 6;
+    /** The widest gap filled in on a trail picture (see CourseCatalog.loadTrailPicture), in pixels. */
+    public static final int PICTURE_GAP = 2;
     /** A dot of a dotted trail is a piece of trail this small, in pixels... */
     static final int DOT_AREA = 20;
     /** ...no wider or taller than this, in pixels. */
@@ -55,10 +57,21 @@ public final class TrailLines {
      * @return the trails
      */
     public static TrailLines fromImage(BufferedImage map) {
+        return fromImage(map, MAX_GAP);
+    }
+
+    /**
+     * Reads the trails from a map image, filling in gaps up to a width.
+     * @param map the map image
+     * @param maxGap the widest gap filled in, in pixels: {@value #MAX_GAP} for a map, less for a clean trail
+     *               picture with no dashes ({@value #PICTURE_GAP}), so trails side by side stay apart
+     * @return the trails
+     */
+    public static TrailLines fromImage(BufferedImage map, int maxGap) {
         Mask trails = MapColors.trailMask(map);
         int w = trails.width;
         int h = trails.height;
-        int radius = MAX_GAP / 2;
+        int radius = maxGap / 2;
         float[] values = new float[w * h];
         for (int y = 0; y < h; y++) {
             for (int x = 0; x < w; x++) {

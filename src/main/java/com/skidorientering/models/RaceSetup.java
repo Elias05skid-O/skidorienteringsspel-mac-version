@@ -160,9 +160,12 @@ public record RaceSetup(CourseInfo course, BufferedImage map, TerrainMap terrain
 
         // The trails and the course are found in the map at the same time as the speeds are worked out.
         // A map with a trail picture (made from its OCAD file) has its trails read from that picture instead.
-        BufferedImage trailSource = CourseCatalog.loadTrailPicture(course, loaded).orElse(map);
+        Optional<BufferedImage> trailPicture = CourseCatalog.loadTrailPicture(course, loaded);
+        BufferedImage trailSource = trailPicture.orElse(map);
+        // A trail picture has no dashes to join: only small gaps are filled, so trails side by side stay apart.
+        int maxGap = trailPicture.isPresent() ? TrailLines.PICTURE_GAP : TrailLines.MAX_GAP;
         CompletableFuture<TrailLines> trailLines = CompletableFuture.supplyAsync(
-                () -> TrailLines.fromImage(trailSource), WORKERS);
+                () -> TrailLines.fromImage(trailSource, maxGap), WORKERS);
         CompletableFuture<TrailGraph> trailGraph = trailLines.thenApplyAsync(TrailGraph::fromLines, WORKERS);
         // A course entered by hand is used as it is; the map is only read when there is none.
         Optional<CourseLayout> byHand = HandCourse.load(course, loaded);
