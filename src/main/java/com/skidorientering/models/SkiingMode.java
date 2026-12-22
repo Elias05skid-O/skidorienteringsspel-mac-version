@@ -10,7 +10,7 @@ public enum SkiingMode {
      * The skier follows the green trails by itself; the player chooses the way at the junctions. Faster,
      * since the skier never has to slow down to find the way.
      */
-    TRAILS("Följ spåren", "välj väg i korsningarna", 1.5);
+    TRAILS("Följ spåren", "välj väg i korsningarna (spåren läses in från kartan, så det kan vara lite buggigt – i vissa korsningar går det inte att svänga)", 1.5);
 
     private final String shortName;
     private final String description;

@@ -276,17 +276,21 @@ public class CourseSelectView {
         return card;
     }
 
+    /** How wide the description on a start button may be before it wraps, in pixels. */
+    private static final int MODE_TEXT_WIDTH = 210;
+
     /** One start button for each way of skiing on the keyboard. */
     private JPanel createModeButtons() {
         JPanel buttons = new JPanel(new GridLayout(1, 0, 12, 0));
         buttons.setOpaque(false);
         for (SkiingMode mode : onStart == null ? new SkiingMode[0] : SkiingMode.values()) {
             // The name in bold and what it means in smaller letters below, so the text fits.
-            String label = "<html><center><b>" + mode.getShortName() + "</b><br><span style='font-size:85%;"
-                    + "font-weight:normal'>" + mode.getDescription() + "</span></center></html>";
+            // A long description wraps (the width makes Swing break the lines), and all buttons grow with it.
+            String label = "<html><center><b>" + mode.getShortName() + "</b><div style='width:" + MODE_TEXT_WIDTH
+                    + "px;font-size:85%;font-weight:normal'>" + mode.getDescription() + "</div></center></html>";
             JButton button = OptionButton.action(label, mode == SkiingMode.FREE);
             button.setToolTipText(mode.getDisplayName());
-            button.setPreferredSize(new Dimension(0, 62));
+            button.setPreferredSize(new Dimension(0, Math.max(62, button.getPreferredSize().height + 12)));
             button.addActionListener(e -> {
                 if (selectedCourse != null) {
                     // The screen stays while the map loads, so the desktop does not flash up in between.
