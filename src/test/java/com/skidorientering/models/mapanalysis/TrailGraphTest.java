@@ -105,4 +105,27 @@ class TrailGraphTest {
         });
         assertTrue(!connected(graph, new MapPoint(100, 40), new MapPoint(100, 160)));
     }
+
+    @Test
+    void twoThickTrailsCloseSideBySideStayTwoTrails() {
+        // Two trails a few meters apart, meeting at the left (as in the dense trail network at Sjusjøen 2026): the
+        // thin white strip between them is no wider than a gap in a dashed trail, but it is not filled in.
+        BufferedImage img = new BufferedImage(200, 200, BufferedImage.TYPE_INT_RGB);
+        Graphics2D g = img.createGraphics();
+        g.setColor(Color.WHITE);
+        g.fillRect(0, 0, 200, 200);
+        g.setColor(TRAIL_GREEN);
+        g.setStroke(new BasicStroke(6));
+        g.drawLine(0, 100, 199, 100);
+        g.drawLine(40, 100, 70, 110);
+        g.drawLine(70, 110, 199, 110);
+        g.dispose();
+        TrailGraph graph = TrailGraph.fromLines(TrailLines.fromImage(img));
+        for (int x = 100; x <= 180; x += 20) {
+            TrailGraph.Place upper = graph.nearest(new MapPoint(x, 100));
+            TrailGraph.Place lower = graph.nearest(new MapPoint(x, 110));
+            assertTrue(upper.gap() < 2 && lower.gap() < 2, "two trails at x " + x);
+            assertTrue(upper.edge() != lower.edge(), "two trails at x " + x);
+        }
+    }
 }

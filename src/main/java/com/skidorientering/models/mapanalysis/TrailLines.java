@@ -17,6 +17,25 @@ public final class TrailLines {
     public static final int MAX_GAP = 6;
     /** The widest gap filled in on a trail picture (see CourseCatalog.loadTrailPicture), in pixels. */
     public static final int PICTURE_GAP = 2;
+    /** A filled-in strip at least this long, in pixels, lies between two trails side by side: see keepApart. */
+    static final double APART_LENGTH = 12;
+    /** ...if it is at most this wide on average, in pixels... */
+    static final double APART_WIDTH = 6;
+    /** ...and at least this share of the pixels round it are trail (it lies between trails)... */
+    static final double APART_CONTACT = 0.5;
+    /**
+     * ...and the trail lines along it are this thick on average, in pixels: two trails. Thinner lines round a strip
+     * are one trail drawn as a band with white holes in it (as in Svenska cupen 2026, about 4 pixels each).
+     */
+    static final double APART_THICKNESS = 4.5;
+    /** ...and less than this share of it is under the purple course. */
+    static final double APART_HIDDEN = 0.5;
+    /** How far round a pixel the thickness of its trail line is looked for, in pixels. */
+    private static final int THICKNESS_REACH = 2;
+    /** A strip this near an open ski area, in pixels, is part of the grid, see keepApart. */
+    static final int APART_GRID_REACH = 12;
+    /** Where it is, gaps up to this wide are still filled in, in pixels: where trails really meet. */
+    static final int APART_GAP = 2;
     /** A dot of a dotted trail is a piece of trail this small, in pixels... */
     static final int DOT_AREA = 20;
     /** ...no wider or taller than this, in pixels. */
@@ -43,10 +62,14 @@ public final class TrailLines {
     /** How near a pixel of clear trail green a trail line goes, in pixels. */
     static final int CLEAR_REACH = 2;
 
-    private TrailLines(int width, int height, boolean[] on, boolean[] hidden, boolean[] nearClear) {
+    /** Where a strip between two trails side by side was opened again, see keepApart. */
+    private final boolean[] apart;
+
+    private TrailLines(int width, int height, boolean[] on, boolean[] hidden, boolean[] nearClear, boolean[] apart) {
         this.width = width;
         this.height = height;
         this.on = on;
+        this.apart = apart;
         this.hidden = hidden;
         this.nearClear = nearClear;
     }
@@ -78,24 +101,15 @@ public final class TrailLines {
                 values[y * w + x] = trails.get(x, y) ? 1 : 0;
             }
         }
-        // Grow the lines so the gaps close, then shrink them back to their own width.
-        float[] grown = TerrainMap.maxFilter(values, w, h, radius);
-        float[] outside = new float[grown.length];
-        for (int i = 0; i < grown.length; i++) {
-            outside[i] = 1 - grown[i];
-        }
-        float[] outsideGrown = TerrainMap.maxFilter(outside, w, h, radius);
-        boolean[] on = new boolean[grown.length];
-        for (int i = 0; i < on.length; i++) {
-            on[i] = outsideGrown[i] == 0;
-        }
-        joinDots(trails, on);
+        boolean[] on = closing(values, w, h, radius);
         boolean[] hidden = new boolean[w * h];
         for (int y = 0; y < h; y++) {
             for (int x = 0; x < w; x++) {
                 hidden[y * w + x] = MapColors.isCourseOrEdge(map.getRGB(x, y));
             }
         }
+        boolean[] apart = keepApart(trails, on, hidden, closing(values, w, h, APART_GAP / 2));
+        joinDots(trails, on);
         float[] clear = new float[w * h];
         for (int y = 0; y < h; y++) {
             for (int x = 0; x < w; x++) {
@@ -108,7 +122,141 @@ public final class TrailLines {
         for (int i = 0; i < nearClear.length; i++) {
             nearClear[i] = grownClear[i] > 0;
         }
-        return new TrailLines(w, h, on, hidden, nearClear);
+        return new TrailLines(w, h, on, hidden, nearClear, apart);
+    }
+
+    /** How thick the trail line is at a pixel of it: twice the largest distance to its edge close by, in pixels. */
+    private static double thickness(float[] halfWidth, int w, int h, int x, int y) {
+        float most = 0;
+        for (int dy = -THICKNESS_REACH; dy <= THICKNESS_REACH; dy++) {
+            for (int dx = -THICKNESS_REACH; dx <= THICKNESS_REACH; dx++) {
+                int nx = x + dx;
+                int ny = y + dy;
+                if (nx >= 0 && ny >= 0 && nx < w && ny < h) {
+                    most = Math.max(most, halfWidth[ny * w + nx]);
+                }
+            }
+        }
+        return 2 * most;
+    }
+
+    /** Grows the lines so gaps up to twice the radius close, then shrinks them back to their own width. */
+    private static boolean[] closing(float[] values, int w, int h, int radius) {
+        float[] grown = TerrainMap.maxFilter(values, w, h, radius);
+        float[] outside = new float[grown.length];
+        for (int i = 0; i < grown.length; i++) {
+            outside[i] = 1 - grown[i];
+        }
+        float[] outsideGrown = TerrainMap.maxFilter(outside, w, h, radius);
+        boolean[] on = new boolean[grown.length];
+        for (int i = 0; i < on.length; i++) {
+            on[i] = outsideGrown[i] == 0;
+        }
+        return on;
+    }
+
+    /**
+     * Takes back what the closing filled in between two trails side by side. Where trails run a few meters apart
+     * (as in the dense trail network at Sjusjøen 2026), the thin white strip between them is no wider than a gap in
+     * a dashed trail, so the closing fills it and the two trails become one wide one. Such a fill is a long, thin
+     * strip along the trails; a gap in a dashed trail, or under a purple course line across a trail, is short. So
+     * each piece of filled-in pixels that is long ({@value #APART_LENGTH} pixels or more corner to corner), thin
+     * (at most {@value #APART_WIDTH} pixels on average) and has trail along both its sides (at least
+     * {@value #APART_CONTACT} of the pixels round it are trail: a gap along one trail, as under a purple line, has
+     * trail only at its ends) and lies between thick trail lines (at least {@value #APART_THICKNESS} pixels: thinner
+     * lines round white holes are one trail drawn as a band with holes, as in Svenska cupen 2026) is
+     * filled again only as far as a gap of {@value #APART_GAP} pixels closes: so where
+     * two trails really meet, in the tip of a sharp junction, they still meet. Not where the strip is mostly under
+     * the purple course, where a trail may really be hidden, nor in an open ski area (the green grid).
+     */
+    private static boolean[] keepApart(Mask trails, boolean[] on, boolean[] hidden, boolean[] narrowClosing) {
+        int w = trails.width;
+        int h = trails.height;
+        float[] halfWidth = trails.distanceInside();
+        // In and next to an open ski area (the green grid) the squares are filled in as before: the lines of the grid
+        // go on between the trails along its edge.
+        boolean[] open = SkiAreas.find(trails);
+        float[] openValues = new float[w * h];
+        for (int i = 0; i < open.length; i++) {
+            openValues[i] = open[i] ? 1 : 0;
+        }
+        float[] nearOpen = TerrainMap.maxFilter(openValues, w, h, APART_GRID_REACH);
+        boolean[] openArea = new boolean[w * h];
+        for (int i = 0; i < openArea.length; i++) {
+            openArea[i] = nearOpen[i] > 0;
+        }
+        boolean[] seen = new boolean[w * h];
+        boolean[] apart = new boolean[w * h];
+        int[] stack = new int[w * h];
+        int[] piece = new int[w * h];
+        for (int start = 0; start < on.length; start++) {
+            if (seen[start] || !on[start] || trails.get(start % w, start / w)) {
+                continue;
+            }
+            int top = 0;
+            int size = 0;
+            int hiddenCount = 0;
+            int around = 0;
+            int aroundTrail = 0;
+            double sideWidth = 0;
+            boolean grid = false;
+            stack[0] = start;
+            seen[start] = true;
+            int minX = start % w;
+            int maxX = minX;
+            int minY = start / w;
+            int maxY = minY;
+            while (top >= 0) {
+                int i = stack[top--];
+                piece[size++] = i;
+                if (hidden[i]) {
+                    hiddenCount++;
+                }
+                int px = i % w;
+                int py = i / w;
+                minX = Math.min(minX, px);
+                maxX = Math.max(maxX, px);
+                minY = Math.min(minY, py);
+                maxY = Math.max(maxY, py);
+                for (int dy = -1; dy <= 1; dy++) {
+                    for (int dx = -1; dx <= 1; dx++) {
+                        int nx = px + dx;
+                        int ny = py + dy;
+                        if (nx < 0 || ny < 0 || nx >= w || ny >= h) {
+                            continue;
+                        }
+                        int k = ny * w + nx;
+                        if (openArea[k]) {
+                            grid = true;
+                        }
+                        boolean trail = trails.get(nx, ny);
+                        if ((dx == 0) != (dy == 0) && !(on[k] && !trail)) {
+                            around++;
+                            if (trail) {
+                                aroundTrail++;
+                                sideWidth += thickness(halfWidth, w, h, nx, ny);
+                            }
+                        }
+                        if (!seen[k] && on[k] && !trail) {
+                            seen[k] = true;
+                            stack[++top] = k;
+                        }
+                    }
+                }
+            }
+            double length = Math.hypot(maxX - minX + 1, maxY - minY + 1);
+            boolean strip = length >= APART_LENGTH && size / length <= APART_WIDTH;
+            boolean between = aroundTrail >= around * APART_CONTACT;
+            double meanThickness = aroundTrail > 0 ? sideWidth / aroundTrail : 0;
+            boolean thick = meanThickness >= APART_THICKNESS;
+            if (strip && between && thick && !grid && hiddenCount < size * APART_HIDDEN) {
+                for (int k = 0; k < size; k++) {
+                    on[piece[k]] = narrowClosing[piece[k]];
+                    apart[piece[k]] = true;
+                }
+            }
+        }
+        return apart;
     }
 
     /**
@@ -299,6 +447,27 @@ public final class TrailLines {
         int ix = (int) Math.round(x);
         int iy = (int) Math.round(y);
         return ix >= 0 && iy >= 0 && ix < width && iy < height && hidden[iy * width + ix];
+    }
+
+    /**
+     * @param x pixels from the left edge
+     * @param y pixels from the top edge
+     * @param reach how far round the point to look, in pixels
+     * @return true if a strip between two trails side by side was opened again near the point (see keepApart)
+     */
+    public boolean isNearApart(double x, double y, int reach) {
+        int ix = (int) Math.round(x);
+        int iy = (int) Math.round(y);
+        for (int dy = -reach; dy <= reach; dy++) {
+            for (int dx = -reach; dx <= reach; dx++) {
+                int nx = ix + dx;
+                int ny = iy + dy;
+                if (nx >= 0 && ny >= 0 && nx < width && ny < height && apart[ny * width + nx]) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     /**

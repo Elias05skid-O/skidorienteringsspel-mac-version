@@ -71,6 +71,16 @@ public final class TrailGraph {
     static final double DASH_MIN_LENGTH = 6;
     /** ...whose thinned line keeps less than this share of its length. */
     static final double DASH_KEPT = 0.6;
+    /** A rung between two trails side by side, see Builder.removeRungs, is at most this long, in pixels... */
+    static final double RUNG_LENGTH = 13;
+    /** ...lies this near a strip opened between them, in pixels... */
+    private static final int RUNG_APART_REACH = 3;
+    /** ...joins two trails that each go on straight through, within this... */
+    private static final double RUNG_STRAIGHT = Math.toRadians(40);
+    /** ...side by side, within this... */
+    private static final double RUNG_PARALLEL = Math.toRadians(30);
+    /** ...and goes across them, at least this far round from each. */
+    private static final double RUNG_ACROSS = Math.toRadians(45);
     /** The direction an edge leaves a node is measured this far along it, in pixels. */
     static final double DIRECTION_LENGTH = 10;
 
@@ -302,6 +312,7 @@ public final class TrailGraph {
         builder.bridgeGaps();
         builder.removeStubs();
         builder.joinIslands();
+        builder.removeRungs();
         return builder.build();
     }
 
@@ -761,6 +772,104 @@ public final class TrailGraph {
                 }
                 return real < samples * REAL_SHARE;
             });
+        }
+
+        /**
+         * Removes the rungs between two trails side by side. Where two trails run so close that the white line
+         * between them is in places too thin for the map image to show (TrailLines.keepApart opened the strip
+         * between them elsewhere), the trails touch there, and short edges across, like the rungs of a ladder,
+         * join them where the map has no junction. A rung is a short edge ({@value #RUNG_LENGTH} pixels at most)
+         * from a trail that goes straight through its node to another trail going straight through, the two
+         * trails side by side (the same way or opposite, within {@link #RUNG_PARALLEL}), and the rung across
+         * them (at least {@link #RUNG_ACROSS} from each), next to such an opened strip.
+         */
+        void removeRungs() {
+            int[] degree = degrees();
+            List<List<Integer>> at = new ArrayList<>();
+            for (int n = 0; n < nodes.size(); n++) {
+                at.add(new ArrayList<>());
+            }
+            for (int e = 0; e < edges.size(); e++) {
+                at.get(edges.get(e).from).add(e);
+                at.get(edges.get(e).to).add(e);
+            }
+            Set<Edge> rungs = new HashSet<>();
+            for (int e = 0; e < edges.size(); e++) {
+                Edge rung = edges.get(e);
+                if (rung.length() > RUNG_LENGTH || rung.from == rung.to
+                        || degree[rung.from] != 3 || degree[rung.to] != 3) {
+                    continue;
+                }
+                MapPoint middle = rung.pointAt(rung.length() / 2);
+                if (!lines.isNearApart(middle.x(), middle.y(), RUNG_APART_REACH)) {
+                    continue;
+                }
+                double[] through = new double[2];
+                boolean ok = true;
+                for (int side = 0; side < 2 && ok; side++) {
+                    int node = side == 0 ? rung.from : rung.to;
+                    double across = rung.directionFrom(node);
+                    List<Double> others = new ArrayList<>();
+                    for (int o : at.get(node)) {
+                        if (o != e) {
+                            others.add(directionAlong(o, node, at));
+                        }
+                    }
+                    if (others.size() != 2) {
+                        ok = false;
+                        break;
+                    }
+                    double a = others.get(0);
+                    double b = others.get(1);
+                    // Straight through the node, and the rung across.
+                    ok = Math.abs(angle(a, b + Math.PI)) <= RUNG_STRAIGHT
+                            && Math.abs(angle(across, a)) >= RUNG_ACROSS && Math.abs(angle(across, b)) >= RUNG_ACROSS;
+                    // The way the trail goes through: halfway between its two arms.
+                    through[side] = a + angle(a, b + Math.PI) / 2;
+                }
+                // The two trails side by side.
+                if (ok && Math.min(Math.abs(angle(through[0], through[1])),
+                        Math.abs(angle(through[0], through[1] + Math.PI))) <= RUNG_PARALLEL) {
+                    rungs.add(rung);
+                }
+            }
+            edges.removeAll(rungs);
+        }
+
+        /**
+         * The direction a trail leaves a node along an edge, measured {@value #DIRECTION_LENGTH} pixels along it and
+         * on through nodes with no other way, so a very short edge does not decide it alone.
+         */
+        private double directionAlong(int e, int node, List<List<Integer>> at) {
+            MapPoint start = nodes.get(node);
+            MapPoint end = start;
+            double left = DIRECTION_LENGTH;
+            int current = e;
+            int from = node;
+            for (int hop = 0; hop < 8 && left > 0; hop++) {
+                Edge edge = edges.get(current);
+                double d = Math.min(left, edge.length());
+                end = edge.from == from ? edge.pointAt(d) : edge.pointAt(edge.length() - d);
+                left -= edge.length();
+                int next = edge.from == from ? edge.to : edge.from;
+                List<Integer> there = at.get(next);
+                if (left <= 0 || there.size() != 2) {
+                    break;
+                }
+                int on = there.get(0) == current ? there.get(1) : there.get(0);
+                if (on == current) {
+                    break;
+                }
+                current = on;
+                from = next;
+            }
+            return Math.atan2(end.x() - start.x(), start.y() - end.y());
+        }
+
+        /** The angle from one direction to another, between -π and π. */
+        private static double angle(double from, double to) {
+            double d = to - from;
+            return Math.atan2(Math.sin(d), Math.cos(d));
         }
 
         void removeStubs() {
