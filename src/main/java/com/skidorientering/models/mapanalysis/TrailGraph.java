@@ -35,6 +35,10 @@ public final class TrailGraph {
     static final double BRIDGE_REACH = 22;
     /** ... in a direction at most this far from straight on. */
     private static final double BRIDGE_ANGLE = Math.toRadians(35);
+    /** A junction arm shorter than this, in pixels, that ends is the last dash before a junction gap... */
+    static final double ARM_LENGTH = 16;
+    /** ...and is joined to a trail ahead this far round from straight on. */
+    private static final double ARM_ANGLE = Math.toRadians(50);
     /** Two trail ends pointing at each other are joined this far apart, in pixels. */
     static final double FACING_REACH = 34;
     /** A trail end is joined this far ahead, in pixels, where the gap is hidden under the purple course. */
@@ -309,6 +313,10 @@ public final class TrailGraph {
         builder.removeFakeEdges();
         // Bridges first, so a short arm of a junction can still be reached by a dashed trail; the arms that
         // nothing joins are thinning leftovers and are removed after.
+        builder.bridgeGaps();
+        builder.removeStubs();
+        // Once the thinning leftovers are gone, some junctions are trail ends: the last dash of a dashed trail
+        // with two specks of arms at its tip. Those ends are joined now.
         builder.bridgeGaps();
         builder.removeStubs();
         builder.joinIslands();
@@ -884,6 +892,14 @@ public final class TrailGraph {
          * pointing no more than {@link #TOUCH_ANGLE} away from {@code towards}.
          */
         private boolean endTowards(Edge edge, int i, MapPoint towards, int[] degree) {
+            return pointsAt(edge, i, towards, degree, TOUCH_ANGLE);
+        }
+
+        /**
+         * True if point {@code i} of the edge is a trail end (a node with only this edge) and the trail ends
+         * pointing no more than an angle away from {@code towards}.
+         */
+        private boolean pointsAt(Edge edge, int i, MapPoint towards, int[] degree, double angle) {
             int node;
             if (i == 0) {
                 node = edge.from;
@@ -898,7 +914,7 @@ public final class TrailGraph {
             MapPoint p = edge.points.get(i);
             double outward = edge.directionFrom(node) + Math.PI;
             double direction = Math.atan2(towards.x() - p.x(), p.y() - towards.y());
-            return Math.abs(Math.atan2(Math.sin(direction - outward), Math.cos(direction - outward))) <= TOUCH_ANGLE;
+            return Math.abs(Math.atan2(Math.sin(direction - outward), Math.cos(direction - outward))) <= angle;
         }
 
         void bridgeGaps() {
@@ -919,10 +935,9 @@ public final class TrailGraph {
                 }
                 Edge edge = edges.get(own);
                 int other = edge.from == node ? edge.to : edge.from;
-                if (edge.length() < SHORT_STUB && degree[other] >= 3) {
-                    // A short arm of a junction, probably left by the thinning: never a start of a bridge.
-                    continue;
-                }
+                // A short arm of a junction is probably left by the thinning: it only starts a bridge to another
+                // trail end that points straight back at it (two dashes of one trail on either side of a gap).
+                boolean shortArm = edge.length() < SHORT_STUB && degree[other] >= 3;
                 double inward = edge.directionFrom(node);
                 double outward = inward + Math.PI;
                 MapPoint end = nodes.get(node);
@@ -945,7 +960,23 @@ public final class TrailGraph {
                                 Math.cos(direction - outward)));
                         // Straight ahead reaches far; any way but backwards only reaches a little. Where the gap
                         // is hidden under the purple course, the trail goes on underneath: reach further.
+                        if (shortArm) {
+                            if (d <= ENDS_REACH && off <= BRIDGE_ANGLE
+                                    && pointsAt(edges.get(e), i, end, degree, BRIDGE_ANGLE)) {
+                                double score = d * (1 + off);
+                                if (score < bestScore) {
+                                    bestEdge = e;
+                                    bestIndex = i;
+                                    bestScore = score;
+                                }
+                            }
+                            continue;
+                        }
                         boolean ahead = d <= BRIDGE_REACH && off <= BRIDGE_ANGLE;
+                        // A short arm of a junction that ends: the last dash of a dashed trail before the gap the
+                        // map leaves where it meets the next trail. It may point a little more to the side.
+                        boolean lastDash = d <= BRIDGE_REACH && off <= ARM_ANGLE && edge.length() < ARM_LENGTH
+                                && degree[other] >= 3;
                         boolean touching = d <= TOUCH_REACH && off <= TOUCH_ANGLE;
                         boolean underCourse = off <= HIDDEN_ANGLE && hiddenShare(end, p) >= HIDDEN_SHARE;
                         boolean facing = d <= FACING_REACH && off <= BRIDGE_ANGLE
@@ -959,7 +990,7 @@ public final class TrailGraph {
                         // back, even if its last dash bends away.
                         boolean dashGap = d <= FACING_REACH && off <= BRIDGE_ANGLE && edge.length() >= MIN_ISLAND
                                 && endTowards(edges.get(e), i, end, degree);
-                        if (!ahead && !touching && !underCourse && !facing && !hiddenCorner && !twoEnds && !dashGap) {
+                        if (!ahead && !lastDash && !touching && !underCourse && !facing && !hiddenCorner && !twoEnds && !dashGap) {
                             continue;
                         }
                         double score = d * (1 + off);
