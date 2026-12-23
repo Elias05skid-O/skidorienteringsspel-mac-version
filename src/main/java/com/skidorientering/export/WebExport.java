@@ -86,6 +86,7 @@ public final class WebExport {
 
         CourseCatalog all = CourseCatalog.loadFromClasspath();
         Map<CourseInfo, String> ids = new LinkedHashMap<>();
+        Map<CourseInfo, Double> trailKm = new LinkedHashMap<>();
         for (CourseInfo course : all.getCourses()) {
             long started = System.nanoTime();
             RaceSetup setup = RaceSetup.load(course);
@@ -101,6 +102,7 @@ public final class WebExport {
             }
             String id = uniqueId(course, ids);
             ids.put(course, id);
+            trailKm.put(course, trailKm(setup));
             Path folder = courses.resolve(id);
             Files.createDirectories(folder);
             // A course printed on several maps: the map without the print, and the game draws one part at a time.
@@ -121,13 +123,14 @@ public final class WebExport {
                     (System.nanoTime() - started) / 1e9);
         }
         CourseCatalog playable = all.filter(ids::containsKey);
-        Files.writeString(data.resolve("catalog.json"), catalogJson(playable, ids), StandardCharsets.UTF_8);
+        Files.writeString(data.resolve("catalog.json"), catalogJson(playable, ids, trailKm), StandardCharsets.UTF_8);
         System.out.println(ids.size() + " banor exporterade till " + data.toAbsolutePath().normalize());
     }
 
     // ---------------------------------------------------------------- the catalog
 
-    private static String catalogJson(CourseCatalog catalog, Map<CourseInfo, String> ids) {
+    private static String catalogJson(CourseCatalog catalog, Map<CourseInfo, String> ids,
+                                      Map<CourseInfo, Double> trailKm) {
         Json json = new Json();
         json.open('{');
         json.key("classes").array(catalog.allClasses().stream().map(Json::string).toList());
@@ -157,6 +160,7 @@ public final class WebExport {
                             json.key("roundAndDate").value(Json.string(course.roundAndDateDisplayName()));
                             json.key("name").value(Json.string(course.displayName()));
                             json.key("date").value(Json.string(course.dateDisplayName()));
+                            json.key("trailKm").value(Json.number(Math.round(trailKm.get(course) * 100) / 100.0));
                             if (mapOnly(course)) {
                                 json.key("mapOnly").value("true");
                             }
@@ -369,6 +373,29 @@ public final class WebExport {
 
     /** A name for the course's folder, such as "svenska-2026-h21-sprint-2026-11-29". */
     /** A map with no course of its own, for courses the web game lays (bara karta in its course file). */
+    /**
+     * How large the trail network of a map is, corner to corner, in km: Dagens bana takes a map only if it is
+     * large enough for the kind of course (dailyCourse.js), without loading every map to find out.
+     */
+    private static double trailKm(RaceSetup setup) {
+        TrailGraph graph = setup.trailGraph();
+        if (graph.nodeCount() == 0) {
+            return 0;
+        }
+        double minX = Double.MAX_VALUE;
+        double minY = Double.MAX_VALUE;
+        double maxX = -Double.MAX_VALUE;
+        double maxY = -Double.MAX_VALUE;
+        for (int n = 0; n < graph.nodeCount(); n++) {
+            MapPoint p = graph.node(n);
+            minX = Math.min(minX, p.x());
+            maxX = Math.max(maxX, p.x());
+            minY = Math.min(minY, p.y());
+            maxY = Math.max(maxY, p.y());
+        }
+        return Math.hypot(maxX - minX, maxY - minY) * setup.metersPerPixel() / 1000;
+    }
+
     private static boolean mapOnly(CourseInfo course) {
         try {
             return HandCourse.mapOnly(course);

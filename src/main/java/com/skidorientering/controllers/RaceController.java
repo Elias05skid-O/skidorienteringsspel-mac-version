@@ -85,6 +85,12 @@ public final class RaceController implements RaceInputListener {
 
     private final RaceSetup setup;
     private final SkiingMode mode;
+    /** How quickly the drawn arrow turns after the skier's heading (see turnShownHeading): its time constant, s. */
+    private static final double ARROW_SMOOTH_SECONDS = 0.18;
+    /** A turn sharper than this, in radians (as turning back), is shown at once. */
+    private static final double ARROW_SNAP = 2.4;
+    /** The way the arrow is drawn, NaN until the first frame. */
+    private double shownHeading = Double.NaN;
     /** The SkiErg settings, or null when the race is played on the keyboard. */
     private final ErgSettings erg;
     private final RaceView view;
@@ -242,7 +248,24 @@ public final class RaceController implements RaceInputListener {
         if (progress != null && started && !isFinished()) {
             progress.update(at, skier.getPosition(), skier.getRaceSeconds());
         }
+        turnShownHeading(realSeconds);
         showStatus(trail, grade);
+    }
+
+    /**
+     * The way the arrow points turns smoothly after the skier's heading. Along a trail the help that keeps one on
+     * the trail nudges the heading this way and that, so drawn as it is the arrow would shake back and forth.
+     * Turning back (more than {@value #ARROW_SNAP} radians) shows at once.
+     */
+    private void turnShownHeading(double realSeconds) {
+        double target = skier.getHeading();
+        if (Double.isNaN(shownHeading)) {
+            shownHeading = target;
+            return;
+        }
+        double diff = TrailFollower.angleBetween(shownHeading, target);
+        double share = Math.abs(diff) > ARROW_SNAP ? 1 : 1 - Math.exp(-realSeconds / ARROW_SMOOTH_SECONDS);
+        shownHeading += diff * share;
     }
 
     /**
@@ -607,7 +630,8 @@ public final class RaceController implements RaceInputListener {
         List<Point2D> tail = skier.getTail().stream()
                 .map(p -> (Point2D) new Point2D.Double(p.position().x(), p.position().y()))
                 .toList();
-        lastStatus = new RaceStatus(new Point2D.Double(at.x(), at.y()), skier.getHeading(), tail,
+        double heading = Double.isNaN(shownHeading) ? skier.getHeading() : shownHeading;
+        lastStatus = new RaceStatus(new Point2D.Double(at.x(), at.y()), heading, tail,
                 skier.getRaceSeconds(), isFinished() ? 0 : skier.getSpeedKmh(), trail.getDisplayName(), grade,
                 tempo(), started, progress == null ? List.of() : progress.getPunchTimes(),
                 isFinished(), notice(),
@@ -683,6 +707,7 @@ public final class RaceController implements RaceInputListener {
         double heading = setup.layout() != null ? setup.layout().startHeading() : 0;
         MapPoint start = setup.start();
         follower = new TrailFollower(setup.trailGraph());
+        shownHeading = Double.NaN;
         trailAssist = mode == SkiingMode.FREE && setup.trailGraph() != null && setup.trailGraph().edgeCount() > 0
                 ? new TrailAssist(setup.trailGraph(), setup.metersPerPixel()) : null;
         trailStop = TrailFollower.Stop.NONE;
