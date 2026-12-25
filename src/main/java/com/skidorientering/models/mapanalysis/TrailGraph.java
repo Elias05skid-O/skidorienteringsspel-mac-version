@@ -5,8 +5,11 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.Deque;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.PriorityQueue;
 import java.util.Set;
 
 /**
@@ -39,6 +42,24 @@ public final class TrailGraph {
     static final double ARM_LENGTH = 16;
     /** ...and is joined to a trail ahead this far round from straight on. */
     private static final double ARM_ANGLE = Math.toRadians(50);
+    /** A short junction arm at least this long (pixels; thinning leaves shorter specks)... */
+    static final double DASH_ARM = 4;
+    /** ...pointing at a trail at most this far... */
+    static final double DASH_REACH = 20;
+    /** ...and at most this far round from straight on... */
+    private static final double DASH_ANGLE = Math.toRadians(20);
+    /** ...across a gap: at most this share of the way on trail color... */
+    private static final double DASH_GAP_SHARE = 0.75;
+    /** ...a narrow dash, at most this wide (pixels), from a trail as narrow this far beside it... */
+    static final double DASH_BESIDE = 4;
+    /** (the width) and at least this wide, from a trail at most this wide: */
+    static final int DASH_MIN_WIDTH = 3;
+    static final int DASH_BASE_WIDTH = 9;
+    static final int DASH_WIDTH = 6;
+    /** ...not across the gap between two thick trails side by side (TrailLines.isNearApart, this near)... */
+    static final int DASH_APART_REACH = 3;
+    /** ...to a trail the arm's junction does not already reach within this many times the gap. */
+    private static final double DASH_DETOUR = 3;
     /** Two trail ends pointing at each other are joined this far apart, in pixels. */
     static final double FACING_REACH = 34;
     /** A trail end is joined this far ahead, in pixels, where the gap is hidden under the purple course. */
@@ -961,8 +982,15 @@ public final class TrailGraph {
                         // Straight ahead reaches far; any way but backwards only reaches a little. Where the gap
                         // is hidden under the purple course, the trail goes on underneath: reach further.
                         if (shortArm) {
-                            if (d <= ENDS_REACH && off <= BRIDGE_ANGLE
-                                    && pointsAt(edges.get(e), i, end, degree, BRIDGE_ANGLE)) {
+                            // Two dashes of one trail on either side of a gap, or the first dash of a dashed
+                            // trail from a junction pointing straight at the next trail across a clear gap.
+                            boolean facingEnd = d <= ENDS_REACH && off <= BRIDGE_ANGLE
+                                    && pointsAt(edges.get(e), i, end, degree, BRIDGE_ANGLE);
+                            boolean dashAcross = edge.length() >= DASH_ARM && d <= DASH_REACH && off <= DASH_ANGLE
+                                    && hiddenShare(end, p) <= DASH_GAP_SHARE && narrowDash(edge, node)
+                                    && !lines.isNearApart((end.x() + p.x()) / 2, (end.y() + p.y()) / 2, DASH_APART_REACH)
+                                    && !closeAlong(other, e, i, d * DASH_DETOUR);
+                            if (facingEnd || dashAcross) {
                                 double score = d * (1 + off);
                                 if (score < bestScore) {
                                     bestEdge = e;
@@ -1135,6 +1163,90 @@ public final class TrailGraph {
                 }
             }
             return (double) covered / (steps + 1);
+        }
+
+        /**
+         * True if a short arm is a narrow dash of its own: across it, at its tip, the trail color is no wider
+         * than {@link #DASH_WIDTH}. The thinning of a wide trail leaves specks of arms too, but across those the
+         * wide trail goes on.
+         */
+        private boolean narrowDash(Edge arm, int end) {
+            MapPoint b = nodes.get(end);
+            MapPoint a = nodes.get(arm.from == end ? arm.to : arm.from);
+            double length = a.distanceTo(b);
+            if (length < 1) {
+                return false;
+            }
+            double mx = b.x();
+            double my = b.y();
+            double ax = -(b.y() - a.y()) / length;
+            double ay = (b.x() - a.x()) / length;
+            int width = 1;
+            for (int side : new int[]{-1, 1}) {
+                for (int k = 1; k <= DASH_WIDTH + 1; k++) {
+                    if (!lines.isOn(mx + side * ax * k, my + side * ay * k)) {
+                        break;
+                    }
+                    width++;
+                }
+            }
+            // A speck of an arm at the edge of a trail ends in a notch a pixel wide; a dash is wider.
+            if (width > DASH_WIDTH || width < DASH_MIN_WIDTH) {
+                return false;
+            }
+            // The trail the arm starts from is narrow too: across it (along the arm), a little to each side of the
+            // arm. From a wide trail (the lanes of a stadium) a speck of an arm points at the next lane.
+            double ux = (b.x() - a.x()) / length;
+            double uy = (b.y() - a.y()) / length;
+            int narrowest = Integer.MAX_VALUE;
+            for (int side : new int[]{-1, 1}) {
+                double sx = a.x() + side * ax * DASH_BESIDE;
+                double sy = a.y() + side * ay * DASH_BESIDE;
+                if (!lines.isOn(sx, sy)) {
+                    continue;
+                }
+                int run = 1;
+                for (int dir : new int[]{-1, 1}) {
+                    for (int k = 1; k <= 3 * DASH_WIDTH; k++) {
+                        if (!lines.isOn(sx + dir * ux * k, sy + dir * uy * k)) {
+                            break;
+                        }
+                        run++;
+                    }
+                }
+                narrowest = Math.min(narrowest, run);
+            }
+            return narrowest == Integer.MAX_VALUE || narrowest <= DASH_BASE_WIDTH;
+        }
+
+        /** True if point {@code i} of edge {@code e} is at most {@code limit} along the trails from the node. */
+        private boolean closeAlong(int node, int e, int i, double limit) {
+            Map<Integer, Double> best = new HashMap<>();
+            PriorityQueue<double[]> queue = new PriorityQueue<>(Comparator.comparingDouble(q -> q[1]));
+            queue.add(new double[]{node, 0});
+            Edge target = edges.get(e);
+            while (!queue.isEmpty()) {
+                double[] q = queue.poll();
+                int n = (int) q[0];
+                if (best.containsKey(n) || q[1] > limit) {
+                    continue;
+                }
+                best.put(n, q[1]);
+                if (n == target.from && q[1] + target.distances[i] <= limit) {
+                    return true;
+                }
+                if (n == target.to && q[1] + target.length() - target.distances[i] <= limit) {
+                    return true;
+                }
+                for (Edge x : edges) {
+                    if (x.from == n && !best.containsKey(x.to)) {
+                        queue.add(new double[]{x.to, q[1] + x.length()});
+                    } else if (x.to == n && !best.containsKey(x.from)) {
+                        queue.add(new double[]{x.from, q[1] + x.length()});
+                    }
+                }
+            }
+            return false;
         }
 
         /** Moves a point of an edge onto the edge's node if it is very close to it. */

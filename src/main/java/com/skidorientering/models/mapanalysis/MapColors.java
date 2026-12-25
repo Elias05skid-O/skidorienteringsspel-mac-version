@@ -60,7 +60,97 @@ public final class MapColors {
                 result.set(x, y, keep);
             }
         }
+        dropFaint(result, map);
         return result;
+    }
+
+    /** A trail's middle is at least this dark: red below this... */
+    static final int CORE_RED = 85;
+    /** ...and still clearly green, green at least this (not where a light stripe blends with a black line)... */
+    static final int CORE_GREEN = 100;
+    /** ...in at least this many pixels of the piece. */
+    static final int CORE_PIXELS = 1;
+    /** A lighter trail pixel is at most this far (pixels, across or along) from a dark middle. */
+    static final int EDGE_REACH = 2;
+
+    /** The dark middle of a trail. */
+    static boolean isCore(int rgb) {
+        return (rgb >> 16 & 0xff) < CORE_RED && (rgb >> 8 & 0xff) >= CORE_GREEN && isTrail(rgb);
+    }
+
+    /**
+     * Takes away pieces of trail color with no dark middle anywhere: the thin light green stripes of
+     * vegetation (slow running), which are green enough at their middle but never as dark as a trail.
+     */
+    private static void dropFaint(Mask mask, BufferedImage map) {
+        int w = mask.width;
+        int h = mask.height;
+        // A light pixel counts only close to a dark middle: the soft edge of a trail, not a light stripe that
+        // touches one.
+        boolean[] dark = new boolean[w * h];
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < w; x++) {
+                dark[y * w + x] = mask.get(x, y) && isCore(map.getRGB(x, y));
+            }
+        }
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < w; x++) {
+                if (!mask.get(x, y) || dark[y * w + x]) {
+                    continue;
+                }
+                boolean close = false;
+                for (int dy = -EDGE_REACH; dy <= EDGE_REACH && !close; dy++) {
+                    for (int dx = -EDGE_REACH; dx <= EDGE_REACH && !close; dx++) {
+                        int nx = x + dx;
+                        int ny = y + dy;
+                        close = nx >= 0 && ny >= 0 && nx < w && ny < h && dark[ny * w + nx];
+                    }
+                }
+                if (!close) {
+                    mask.set(x, y, false);
+                }
+            }
+        }
+        boolean[] seen = new boolean[w * h];
+        int[] queue = new int[w * h];
+        for (int start = 0; start < w * h; start++) {
+            if (seen[start] || !mask.get(start % w, start / w)) {
+                continue;
+            }
+            int head = 0;
+            int tail = 0;
+            queue[tail++] = start;
+            seen[start] = true;
+            int core = 0;
+            while (head < tail) {
+                int i = queue[head++];
+                int x = i % w;
+                int y = i / w;
+                int rgb = map.getRGB(x, y);
+                if (isCore(rgb)) {
+                    core++;
+                }
+                for (int dy = -1; dy <= 1; dy++) {
+                    for (int dx = -1; dx <= 1; dx++) {
+                        int nx = x + dx;
+                        int ny = y + dy;
+                        if (nx < 0 || ny < 0 || nx >= w || ny >= h) {
+                            continue;
+                        }
+                        int k = ny * w + nx;
+                        if (!seen[k] && mask.get(nx, ny)) {
+                            seen[k] = true;
+                            queue[tail++] = k;
+                        }
+                    }
+                }
+            }
+            if (core < CORE_PIXELS) {
+                for (int q = 0; q < tail; q++) {
+                    mask.set(queue[q] % w, queue[q] / w, false);
+                }
+            }
+        }
     }
 
     /**
